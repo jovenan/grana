@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { batchPreview } from '../src/bank/messages'
+import { batchPreview, shortName } from '../src/bank/messages'
 import { describe, processTransactions, type PendingTx, type ProcessDeps, type ResolvedTx } from '../src/bank/process'
 import type { Expense } from '../src/sheets/expenses'
 
@@ -168,7 +168,17 @@ test('the preview names the card on each line when there is more than one', asyn
   ]
   const batch = [tx('a', '2026-10-10', 'LOJA X', 10), tx('b', '2026-10-11', 'LOJA Y', 20, { accountId: 'acc-nu' })]
   const { items } = await processTransactions(batch, deps({ 'Gastos 11/2026': [] }, { cards }).value)
-  expect(batchPreview(items, 0)).toContain('1. 10/10 · C6 · LOJA X')
-  expect(batchPreview(items, 0)).toContain('2. 11/10 · Nubank · LOJA Y')
-  expect(batchPreview(items.slice(0, 1), 0)).toContain('1. 10/10 · LOJA X')
+  expect(batchPreview(items, 3)).toBe(
+    ['🏦 <b>2 compras novas · R$ 30,00</b>', '<i>3 já na planilha</i>', '', '<b>11/2026</b>', '1. Loja X · <b>R$ 10,00</b>', '    10/10 · C6 · ❓ sem categoria', '2. Loja Y · <b>R$ 20,00</b>', '    11/10 · Nubank · ❓ sem categoria'].join('\n')
+  )
+  expect(batchPreview(items.slice(0, 1), 0)).toContain('    10/10 · ❓')
+})
+
+test('merchant names are shortened for the chat', () => {
+  expect(shortName('REDE BOM LUGAR         SOROCABA      BRA')).toBe('Rede Bom Lugar')
+  expect(shortName('AUTO POSTO BOA VISTA D ITAPETININGA  BRA')).toBe('Auto Posto Boa Vista D')
+  expect(shortName('SHOPEE *YOUYIKUTOP     SAO PAULO     BRA - AI GENERATED')).toBe('Shopee Youyikutop')
+  expect(shortName('REDE BOM LUGAR SOROCABA BRA')).toBe('Rede Bom Lugar Sorocaba Bra')
+  expect(shortName('Ebn*Tiktok Sh (2/3)')).toBe('Ebn Tiktok Sh (2/3)')
+  expect(shortName('Tarifa Anuidade Diferenciada')).toBe('Tarifa Anuidade Diferenciada')
 })

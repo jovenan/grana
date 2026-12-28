@@ -1,4 +1,5 @@
 import type { Tool } from './registry'
+import { listDiscarded, restorePurchases } from './discarded'
 import { readFile } from './files'
 import { forget, listMemories, remember } from './memory'
 import { addExpense } from './sheets/add-expense'
@@ -29,5 +30,7 @@ export const TOOLS: Tool[] = [
   readFile,
   remember,
   forget,
-  listMemories
+  listMemories,
+  listDiscarded,
+  restorePurchases
 ]

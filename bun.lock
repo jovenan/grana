@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "telegram-api-bot",
+      "name": "grana",
       "dependencies": {
         "@anthropic-ai/sdk": "^0.135.0",
         "@grammyjs/auto-retry": "^2.0.2",

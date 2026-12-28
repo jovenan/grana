@@ -1,6 +1,6 @@
-# Assistente de finanças no Telegram
+# Grana
 
-Bot pessoal de Telegram com um agente Claude, o **Grana** (um mordomo financeiro), que conversa livremente e cuida da planilha de gastos no Google Sheets: lança gastos (texto, foto de comprovante, PDF, extrato CSV), importa as compras do cartão de crédito pelo Meu Pluggy, responde perguntas sobre os números, corrige e desfaz lançamentos e manda resumos semanais e mensais.
+Assistente pessoal de finanças: um agente Claude com jeito de mordomo, no Telegram, que conversa livremente e cuida da planilha de gastos no Google Sheets: lança gastos (texto, foto de comprovante, PDF, extrato CSV), importa as compras do cartão de crédito pelo Meu Pluggy, responde perguntas sobre os números, corrige e desfaz lançamentos e manda resumos semanais e mensais.
 
 Toda alteração na planilha passa por uma prévia com botões ✅/❌ antes de ser gravada.
 

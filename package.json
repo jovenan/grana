@@ -1,5 +1,5 @@
 {
-  "name": "telegram-api-bot",
+  "name": "grana",
   "scripts": {
     "deploy": "wrangler deploy --env=\"\"",
     "logs": "wrangler tail --env=\"\"",

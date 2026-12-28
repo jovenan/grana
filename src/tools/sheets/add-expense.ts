@@ -89,7 +89,7 @@ export const addExpense = defineWriteTool({
     }
 
     if (plan.groups.length === 0) {
-      throw new ToolError(`Nenhuma das abas existe (ou estão ocultas): ${[...new Set(plan.skipped.map((s) => s.tab))].join(', ')}. Peça ao usuário para criar ou reexibir a aba do mês.`)
+      throw new ToolError(`Nenhuma das abas existe: ${[...new Set(plan.skipped.map((s) => s.tab))].join(', ')}. Peça ao usuário para criar a aba do mês.`)
     }
 
     const count = plan.groups.reduce((n, group) => n + group.expenses.length, 0)
@@ -103,7 +103,7 @@ export const addExpense = defineWriteTool({
       }
     }
     for (const skipped of plan.skipped) {
-      lines.push(`⚠️ Sem a aba ${html(skipped.tab)} (inexistente ou oculta): "${html(skipped.description)}" não será lançado.`)
+      lines.push(`⚠️ Sem a aba ${html(skipped.tab)} (não existe): "${html(skipped.description)}" não será lançado.`)
     }
     if (count > 1) lines.push('', `Total: <b>${brl(total)}</b>`)
 
@@ -112,7 +112,7 @@ export const addExpense = defineWriteTool({
 
   async apply(plan: Plan, { spreadsheet }) {
     const { written, undo, description } = await writeExpenses(spreadsheet, plan.groups)
-    const skipped = plan.skipped.length ? ` Não lançados (aba inexistente ou oculta): ${plan.skipped.map((s) => s.description).join(', ')}.` : ''
+    const skipped = plan.skipped.length ? ` Não lançados (aba inexistente): ${plan.skipped.map((s) => s.description).join(', ')}.` : ''
     return { result: `Gravado: ${written.join('; ')}.${skipped}`, log: { description, undo } }
   }
 })

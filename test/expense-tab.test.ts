@@ -19,18 +19,29 @@ const client = {
   range: (title: string, cells: string) => `'${title}'!${cells}`
 } as unknown as SheetsClient
 
-test('only visible "Gastos MM/AAAA" tabs are accessible', async () => {
+test('any tab can be read; only months are expense tabs, hidden or not', async () => {
   const spreadsheet = new Spreadsheet(client)
-  expect((await spreadsheet.tabs()).map((tab) => tab.title)).toEqual(['Gastos 10/2026', 'Gastos 11/2026'])
+  expect(await spreadsheet.tabs()).toHaveLength(5)
+  expect((await spreadsheet.tab('Viagem')).title).toBe('Viagem')
+  expect((await spreadsheet.expenseTab('Gastos 09/2026')).hidden).toBe(true)
 
-  expect(await spreadsheet.hasTab('Gastos 10/2026')).toBe(true)
-  expect(await spreadsheet.hasTab('Gastos 09/2026')).toBe(false)
-  expect(await spreadsheet.hasTab('Cópia de Gastos 11/2026')).toBe(false)
-
-  await expect(spreadsheet.tab('Gastos 09/2026')).rejects.toBeInstanceOf(TabNotAllowedError)
-  await expect(spreadsheet.tab('Cópia de Gastos 11/2026')).rejects.toBeInstanceOf(TabNotAllowedError)
-  await expect(spreadsheet.tab('Viagem')).rejects.toBeInstanceOf(TabNotAllowedError)
+  // Same layout, but not a month.
+  await expect(spreadsheet.expenseTab('Cópia de Gastos 11/2026')).rejects.toBeInstanceOf(TabNotAllowedError)
+  await expect(spreadsheet.expenseTab('Viagem')).rejects.toBeInstanceOf(TabNotAllowedError)
   await expect(spreadsheet.tab('Gastos 12/2026')).rejects.toBeInstanceOf(SheetNotFoundError)
+})
+
+test('the card import only sees visible months', async () => {
+  const spreadsheet = new Spreadsheet(client)
+  expect(await spreadsheet.hasTab('Gastos 09/2026')).toBe(true)
+  expect(await spreadsheet.hasVisibleTab('Gastos 09/2026')).toBe(false)
+  expect(await spreadsheet.hasVisibleTab('Gastos 10/2026')).toBe(true)
+})
+
+test('in development only the test tabs exist', async () => {
+  const spreadsheet = new Spreadsheet(client, { sandboxPrefix: 'TESTE ' })
+  expect(await spreadsheet.tabs()).toEqual([])
+  await expect(spreadsheet.tab('Viagem')).rejects.toBeInstanceOf(SheetNotFoundError)
 })
 
 test('a month tab with a broken header is not an expense tab', async () => {

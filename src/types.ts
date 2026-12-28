@@ -15,7 +15,7 @@ export interface Env {
   MONTHLY_BUDGET_USD?: string
   COMPACT_AT_TOKENS?: string
   // Development only: fake Telegram API root, and the prefix of the only tabs the
-  // agent may see or modify ("TESTE ").
+  // agent may read or modify ("TESTE ").
   TELEGRAM_API_ROOT?: string
   SHEETS_SANDBOX_PREFIX?: string
   // Staging only: enables GET /debug/messages.

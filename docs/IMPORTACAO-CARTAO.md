@@ -387,6 +387,8 @@ Mudanças no bot atual, independentes do Pluggy, feitas **antes** da importaçã
 
 ### Acesso só às abas mensais visíveis
 
+> **Revisto antes do deploy:** a leitura foi liberada para todas as abas, e a escrita pelo chat, para os meses ocultos. A restrição a meses visíveis ficou só na importação do cartão. O que vale está em [ARQUITETURA.md](ARQUITETURA.md#planilha); o texto abaixo é o plano original.
+
 Regra única para leitura e escrita, de todas as ferramentas e do import:
 
 - A aba precisa se chamar exatamente `Gastos MM/AAAA` (no dev, com o prefixo: `TESTE Gastos MM/AAAA`). Cópias e abas renomeadas deixam de valer, mesmo com o layout de gastos.

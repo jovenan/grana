@@ -45,13 +45,13 @@ export class SheetNotFoundError extends Error {
 
 export class TabNotAllowedError extends Error {
   constructor(title: string) {
-    super(`A aba "${title}" não está acessível: só as abas mensais "Gastos MM/AAAA" visíveis.`)
+    super(`A aba "${title}" não é uma aba mensal "Gastos MM/AAAA": dá para ler com read_range e find_rows, mas não lançar nem alterar.`)
     this.name = 'TabNotAllowedError'
   }
 }
 
-// The only tabs the bot may see, read or modify: "<prefix>Gastos MM/YYYY". Anything
-// else in the spreadsheet (copies, plans, trips, hidden old months) is off-limits.
+// The only tabs the bot may modify, hidden or not: "<prefix>Gastos MM/YYYY". Anything
+// else in the spreadsheet (copies, plans, trips) is read-only.
 export function monthTabPattern(prefix = ''): RegExp {
   const escaped = prefix.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
   return new RegExp(`^${escaped}Gastos (0[1-9]|1[0-2])/\\d{4}$`)
@@ -184,21 +184,23 @@ export class Spreadsheet {
     return `${this.prefix}Gastos ${month}`
   }
 
-  // Whether the tab exists and may be used (hidden months count as missing).
+  // Every tab the bot may read, hidden ones included (in development, only the test tabs).
+  async tabs(): Promise<SheetInfo[]> {
+    return (await this.client.listSheets()).filter((sheet) => sheet.title.startsWith(this.prefix))
+  }
+
   async hasTab(title: string): Promise<boolean> {
     return (await this.tabs()).some((sheet) => sheet.title === title)
   }
 
-  // Visible monthly tabs, the only ones the bot works with.
-  async tabs(): Promise<SheetInfo[]> {
-    const sheets = await this.client.listSheets()
-    return sheets.filter((sheet) => this.tabPattern.test(sheet.title) && !sheet.hidden)
+  // The card import only works on visible months: hiding one keeps old bills out of it.
+  async hasVisibleTab(title: string): Promise<boolean> {
+    return (await this.tabs()).some((sheet) => sheet.title === title && !sheet.hidden)
   }
 
   async tab(title: string): Promise<SheetInfo> {
-    const found = (await this.client.listSheets()).find((sheet) => sheet.title === title)
+    const found = (await this.tabs()).find((sheet) => sheet.title === title)
     if (!found) throw new SheetNotFoundError(title)
-    if (!this.tabPattern.test(found.title) || found.hidden) throw new TabNotAllowedError(title)
     return found
   }
 
@@ -207,8 +209,8 @@ export class Spreadsheet {
     return this.client.getValues(this.client.range(title, cells))
   }
 
-  // Access comes from the name; the layout is checked before reading or writing the
-  // table, so a month tab with a broken header is refused instead of misread.
+  // Header of the expense table, checked before reading or writing it, so a month tab
+  // with a broken header is refused instead of misread.
   async isExpenseTab(title: string): Promise<boolean> {
     const cached = this.headerCache.get(title)
     if (cached && Date.now() - cached.at < HEADER_CACHE_MS) return cached.isExpenseTab
@@ -222,6 +224,7 @@ export class Spreadsheet {
 
   async expenseTab(title: string): Promise<SheetInfo> {
     const tab = await this.tab(title)
+    if (!this.tabPattern.test(title)) throw new TabNotAllowedError(title)
     if (!(await this.isExpenseTab(title))) throw new NotExpenseTabError(title)
     return tab
   }

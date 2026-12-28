@@ -12,7 +12,7 @@ O bot deixa de ser um extrator com fluxo fixo e passa a ser um agente com quem s
 | Ferramentas | Schemas zod, portáveis para MCP (`createSdkMcpServer`) | O código resolve abas e colunas; o modelo decide o quê, não o como. |
 | Telegram | `Api` do grammY + `@grammyjs/auto-retry`, resposta em HTML simples | Tipado, roda em Workers. |
 | Acesso | Allowlist com `ALLOWED_USER_ID`; demais usuários são ignorados. O webhook recusa tudo se `TELEGRAM_WEBHOOK_SECRET` não estiver configurado | Hoje o bot é aberto. |
-| Planilha | Só as abas `Gastos MM/AAAA` visíveis, com trava central no `SheetsClient` (leitura e escrita) | O resto da planilha não é assunto do bot |
+| Planilha | Lê qualquer aba; escreve só nas `Gastos MM/AAAA` (mesmo ocultas), com trava central no `SheetsClient`. A importação do cartão usa só as visíveis | Consultar meses antigos e outras abas é útil; alterá-las não é assunto do bot |
 | Anexos | Fotos e PDFs vão para a Files API; o histórico guarda só o `file_id` | O histórico é append-only; base64 no SQLite crescia sem limite |
 | Proativos | Cron Triggers do Worker (grátis) acionando o DO do chat | |
 | Cartão de crédito | Importação do Meu Pluggy: código determinístico + uma inferência para categorias, com prévia por botões | Ver [IMPORTACAO-CARTAO.md](IMPORTACAO-CARTAO.md) |
@@ -64,7 +64,9 @@ O resumo semanal depende da data na coluna C. Lançamentos manuais sem data fica
 ## Planilha
 
 - Abas mensais `Gastos MM/YYYY`, criadas manualmente e com antecedência. O agente avisa se a aba do mês não existir.
-- O bot só enxerga as abas com o nome exato `Gastos MM/YYYY` (no dev, `TESTE Gastos MM/YYYY`) **e visíveis**. Ocultar um mês corta o acesso a ele; cópias, abas renomeadas e qualquer outra aba ficam de fora. A regra vale nas ferramentas (`Spreadsheet`) e numa trava central do `SheetsClient` (`tabAccess`), que bloqueia leitura e escrita antes do request.
+- **Leitura:** qualquer aba, inclusive ocultas (no dev, só as `TESTE `, pela `readPrefix`). O conteúdo lido vai para o modelo, então o prompt manda consultar outras abas só quando o usuário pedir.
+- **Escrita:** só abas com o nome exato `Gastos MM/YYYY` (no dev, `TESTE Gastos MM/YYYY`), visíveis ou não. Cópias, abas renomeadas e qualquer outra ficam de fora. A regra vale nas ferramentas (`Spreadsheet`) e numa trava central do `SheetsClient` (`writableTabs`), que bloqueia antes do request.
+- **Importação do cartão:** só meses visíveis (`hasVisibleTab`); ocultar um mês tira a fatura dele da importação.
 - O layout (cabeçalhos `Data | Gasto | Fonte de saida | Categoria | Valor` em C1:G1) ainda é conferido antes de ler ou escrever a tabela.
 - A trava é no código: a service account continua editora da planilha inteira, então a planilha deve ser a única coisa compartilhada com ela.
 - Cada aba tem duas áreas:
@@ -122,7 +124,7 @@ O webhook não agenda alarm enquanto um passo está em execução; o próprio pa
 | Ferramenta | Tipo | Observações |
 |---|---|---|
 | `month_summary`, `list_expenses`, `list_options` | leitura | painel, lançamentos com filtros, dropdowns |
-| `list_sheets`, `read_range`, `find_rows` | leitura | só abas mensais visíveis |
+| `list_sheets`, `read_range`, `find_rows` | leitura | qualquer aba, inclusive ocultas |
 | `read_file` | leitura | linhas de um CSV recebido, em blocos de 100 |
 | `add_expense` | escrita | lote; valida fonte/categoria contra o dropdown, data em C, sufixo, parcelas, avisa duplicados, aba da fatura para cartões |
 | `update_cells` | escrita | só C–G e A2:B5; valida dropdowns |

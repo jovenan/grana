@@ -194,7 +194,7 @@ export class BankImport {
     const fresh = transactions.byState(['new']).length
     let readyWaiting = 0
     for (const { tab, count } of transactions.waitingTabs()) {
-      if (await spreadsheet.hasTab(tab)) readyWaiting += count
+      if (await spreadsheet.hasVisibleTab(tab)) readyWaiting += count
     }
     if (fresh === 0 && readyWaiting === 0) {
       await this.reportManual(BANK_MESSAGES.nothingNew)
@@ -207,7 +207,7 @@ export class BankImport {
     const result = await processTransactions(transactions.byState(['new', 'waiting_tab']), {
       cards: this.cards,
       monthTabTitle: (month) => spreadsheet.monthTabTitle(month),
-      hasTab: (title) => spreadsheet.hasTab(title),
+      hasTab: (title) => spreadsheet.hasVisibleTab(title),
       expensesIn: (title) => spreadsheet.expensesIn(title),
       optionsIn: (title) => spreadsheet.optionsIn(title),
       resolved: transactions.resolved(),

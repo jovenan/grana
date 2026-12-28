@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { SheetsAccessBlockedError, SheetsClient, SheetsWriteBlockedError } from '../src/sheets/client'
+import { SheetsClient, SheetsReadBlockedError, SheetsWriteBlockedError } from '../src/sheets/client'
 import { monthTabPattern } from '../src/sheets/expenses'
 
 // The write guard is what keeps development away from the real tabs, so it is tested
@@ -78,34 +78,41 @@ describe('with writePrefix', () => {
   })
 })
 
-describe('with tabAccess', () => {
-  const guarded = () =>
-    new SheetsClient({ account: { clientEmail: 'dev@test', privateKey }, spreadsheetId: 'sheet', tabAccess: monthTabPattern() })
+describe('with writableTabs', () => {
+  const guarded = (readPrefix?: string) =>
+    new SheetsClient({ account: { clientEmail: 'dev@test', privateKey }, spreadsheetId: 'sheet', writableTabs: monthTabPattern(), readPrefix })
 
-  test('blocks reads and writes outside visible month tabs before any request', async () => {
+  test('blocks writes outside the month tabs before any request', async () => {
     requests.length = 0
     const sheets = guarded()
+    const insert = (sheetId: number) => ({ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: 1, endIndex: 2 } } })
 
-    await expect(sheets.getValues("'Viagem'!A1:B2")).rejects.toBeInstanceOf(SheetsAccessBlockedError)
-    await expect(sheets.getValues("'Gastos 09/2026'!A1:B2")).rejects.toBeInstanceOf(SheetsAccessBlockedError)
-    await expect(sheets.getDataValidation("'Viagem'!E2:F2")).rejects.toBeInstanceOf(SheetsAccessBlockedError)
-    await expect(sheets.updateValues("'Viagem'!A1", [['x']])).rejects.toBeInstanceOf(SheetsAccessBlockedError)
-    await expect(sheets.clearValues("'Gastos 09/2026'!A1")).rejects.toBeInstanceOf(SheetsAccessBlockedError)
-    await expect(
-      sheets.batchUpdate([{ insertDimension: { range: { sheetId: 3, dimension: 'ROWS', startIndex: 1, endIndex: 2 } } }])
-    ).rejects.toBeInstanceOf(SheetsAccessBlockedError)
-
+    await expect(sheets.updateValues("'Viagem'!A1", [['x']])).rejects.toBeInstanceOf(SheetsWriteBlockedError)
+    await expect(sheets.clearValues("'Viagem'!A1")).rejects.toBeInstanceOf(SheetsWriteBlockedError)
+    await expect(sheets.batchUpdate([insert(3)])).rejects.toBeInstanceOf(SheetsWriteBlockedError)
+    await expect(sheets.batchUpdate([insert(1), insert(3)])).rejects.toBeInstanceOf(SheetsWriteBlockedError)
     expect(requests).toEqual([])
   })
 
-  test('allows visible month tabs', async () => {
+  test('allows reading any tab and writing to months, hidden or not', async () => {
     requests.length = 0
     const sheets = guarded()
 
-    await sheets.getValues("'Gastos 10/2026'!C1:G1")
+    await sheets.getValues("'Viagem'!A1:B2")
+    await sheets.getValues("'Gastos 09/2026'!A1:B2")
     await sheets.updateValues("'Gastos 10/2026'!C2", [['x']])
+    await sheets.updateValues("'Gastos 09/2026'!C2", [['x']])
     await sheets.batchUpdate([{ insertDimension: { range: { sheetId: 1, dimension: 'ROWS', startIndex: 1, endIndex: 2 } } }])
+    expect(requests).toHaveLength(5)
+  })
 
-    expect(requests).toHaveLength(3)
+  test('readPrefix keeps development away from real data', async () => {
+    requests.length = 0
+    const sheets = guarded('TESTE ')
+    await expect(sheets.getValues("'Gastos 10/2026'!A1:B2")).rejects.toBeInstanceOf(SheetsReadBlockedError)
+    await expect(sheets.getDataValidation("'Viagem'!E2:F2")).rejects.toBeInstanceOf(SheetsReadBlockedError)
+    expect(requests).toEqual([])
+    await sheets.getValues("'TESTE Gastos 10/2026'!A1:B2")
+    expect(requests).toHaveLength(1)
   })
 })

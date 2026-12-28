@@ -40,7 +40,7 @@ Comandos: `/novo`, `/memoria`, `/custo`, `/sync`, `/banco`, `/cancelar`, `/ajuda
 
 ## Planilha esperada
 
-Uma aba por mês chamada `Gastos MM/AAAA` (o bot só enxerga essas abas, e só as visíveis), com o painel em A–B (Renda, Gastos, Saldos) e a tabela de gastos em C–G (`Data | Gasto | Fonte de saida | Categoria | Valor`), com dropdowns de fonte e categoria. Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md#planilha).
+Uma aba por mês chamada `Gastos MM/AAAA` (o bot lê qualquer aba, mas só altera essas; a importação do cartão usa só as visíveis), com o painel em A–B (Renda, Gastos, Saldos) e a tabela de gastos em C–G (`Data | Gasto | Fonte de saida | Categoria | Valor`), com dropdowns de fonte e categoria. Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md#planilha).
 
 ## Configuração
 

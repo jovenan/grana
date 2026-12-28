@@ -80,7 +80,8 @@ export class ChatDO extends DurableObject<Env> {
         account: { clientEmail: env.GOOGLE_CLIENT_EMAIL, privateKey: env.GOOGLE_PRIVATE_KEY },
         spreadsheetId: env.GOOGLE_SPREADSHEET_ID,
         writePrefix: env.SHEETS_SANDBOX_PREFIX,
-        tabAccess: monthTabPattern(env.SHEETS_SANDBOX_PREFIX)
+        writableTabs: monthTabPattern(env.SHEETS_SANDBOX_PREFIX),
+        readPrefix: env.SHEETS_SANDBOX_PREFIX
       }),
       { sandboxPrefix: env.SHEETS_SANDBOX_PREFIX }
     )

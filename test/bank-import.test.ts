@@ -75,6 +75,7 @@ function setup() {
     spreadsheet: {
       monthTabTitle: (month: string) => `Gastos ${month}`,
       hasTab: async () => true,
+      hasVisibleTab: async () => true,
       expenseTab: async (title: string) => ({ sheetId: 1, title, rowCount: 100 }),
       expensesIn: async () => {
         if (fail.sheet) throw new Error('sheets down')

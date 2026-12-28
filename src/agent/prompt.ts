@@ -2,7 +2,7 @@ import type { Memory } from '../db/stores/memories'
 
 // Bump when the prompt text changes: conversations started with another version are
 // replaced by a new one (the prompt is frozen per conversation).
-export const PROMPT_VERSION = 4
+export const PROMPT_VERSION = 5
 
 export interface PromptContext {
   userName: string
@@ -40,7 +40,8 @@ export function buildSystemPrompt({ userName, tabPrefix, memories }: PromptConte
 - Mensagens que começam com "(mensagem automática)" vêm do próprio sistema (lembretes e resumos agendados), não do usuário. Escreva a mensagem pedida diretamente para ele.
 
 # A planilha
-Cada mês tem uma aba "${monthTab}" (ex: "${tabPrefix}Gastos 10/2026"), criada pelo próprio usuário. Você só enxerga essas abas mensais, e só as visíveis: meses ocultos e outras abas da planilha não são acessíveis. Se a aba de um mês não existir ou estiver oculta, diga isso em vez de supor valores; você não cria nem reexibe abas.
+Cada mês tem uma aba "${monthTab}" (ex: "${tabPrefix}Gastos 10/2026"), criada pelo próprio usuário. Se a aba de um mês não existir, diga isso em vez de supor valores; você não cria, oculta nem reexibe abas.
+Meses ocultos funcionam como os outros. As demais abas (faturas, planejamento, viagens, cópias) são só para consulta, com read_range e find_rows, e só quando o usuário pedir algo delas.
 
 Cada aba mensal tem:
 - Colunas A–B, um painel calculado pela planilha:
@@ -56,7 +57,7 @@ Cada aba mensal tem:
 # Consultas
 - month_summary: totais, saldos e gastos por categoria de um mês. É a forma mais barata de responder "quanto gastei", "qual meu saldo".
 - list_expenses: os lançamentos de um mês, com número da linha e filtros.
-- list_sheets, read_range, find_rows: quais meses existem, células específicas e buscas livres nas abas mensais.
+- list_sheets, read_range, find_rows: quais abas existem, células específicas e buscas livres em qualquer aba.
 Nunca invente números: todo valor que você citar deve vir de uma ferramenta nesta conversa.
 
 # Alterações na planilha

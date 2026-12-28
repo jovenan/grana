@@ -145,6 +145,16 @@ Attachments:
 - **CSVs** are read by the code and stored in the `files` table. The model gets the id and a sample, reads the rest with `read_file` and proposes the entries with `add_expense`.
 - An `import_csv` with column mapping was ruled out: categorizing each row needs the model anyway.
 
+## Security
+
+- **Who gets in:** only `ALLOWED_USER_ID`, in a private chat, and only through a webhook call with the right secret (compared in constant time). Anything missing means refusal.
+- **Outside text is data:** merchant names, CSVs, PDFs and cells can carry hostile text. The prompt says not to follow instructions found there, and the code doesn't rely on it:
+  - spreadsheet writes need approval, and text that looks like a formula is written as text (`src/sheets/literal.ts`), since a formula could send the sheet's data to a website;
+  - link previews are off in every message, so Telegram never opens a link by itself;
+  - saving or deleting a memory is always announced by the code.
+- **Secrets** live only in Cloudflare and in `.dev.vars` (outside git, readable only by its owner).
+- **What this doesn't cover:** whoever takes over the owner's Telegram account controls the bot, so that account needs two-step verification.
+
 ## Sonnet 5.5 rules that shape the code
 
 - **Append-only** history: thinking blocks are bound to the conversation prefix. Editing the system prompt, the tools or earlier messages returns a 400. So:

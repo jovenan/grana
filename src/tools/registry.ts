@@ -25,6 +25,8 @@ export interface ToolContext {
   files: FileStore
   writes: WriteStore
   now: Date
+  // Tells the user something directly, whatever the model chooses to say.
+  notify(html: string): Promise<void>
 }
 
 interface BaseTool<Input extends z.ZodObject> {

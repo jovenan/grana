@@ -145,6 +145,16 @@ Anexos:
 - **CSVs** são lidos pelo código e guardados na tabela `files`. O modelo recebe o id e uma amostra, lê o resto com `read_file` e propõe o lançamento com `add_expense`.
 - Foi descartado um `import_csv` com mapeamento de colunas: a categorização por linha precisa do modelo de qualquer forma.
 
+## Segurança
+
+- **Quem entra:** só o `ALLOWED_USER_ID`, em chat privado, e só por uma chamada do webhook com a chave certa (comparada em tempo constante). Se faltar algo, recusa.
+- **Texto de fora é dado:** nomes de lojas, CSVs, PDFs e células podem trazer texto malicioso. O prompt manda não seguir instruções que apareçam ali, e o código não depende disso:
+  - escritas na planilha precisam de aprovação, e texto que parece fórmula é gravado como texto (`src/sheets/literal.ts`), porque uma fórmula poderia enviar os dados da planilha para um site;
+  - a prévia de links fica desligada em todas as mensagens, então o Telegram nunca abre um link sozinho;
+  - guardar ou apagar uma memória é sempre avisado pelo código.
+- **Secrets** ficam só na Cloudflare e no `.dev.vars` (fora do git, legível só pelo dono).
+- **O que isso não cobre:** quem tomar a conta de Telegram do dono controla o bot, então ela precisa de verificação em duas etapas.
+
 ## Regras do Sonnet 5.5 que moldam o código
 
 - Histórico **append-only**: blocos de thinking ficam vinculados ao prefixo da conversa. Editar system prompt, tools ou mensagens anteriores gera 400. Por isso:

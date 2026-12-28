@@ -198,3 +198,22 @@ test('the agent sees discarded purchases and refuses unknown references', async 
   expect(results[2].content).toContain('1 compra(s) recuperada(s)')
   expect(chat.take()[0]).toBe('send Recuperada.')
 })
+
+test('saving and forgetting a memory is always told by the code', async () => {
+  chat = await startChat()
+  chat.replies.push(call('remember', { text: 'Uber é <sempre> Transporte' }), say('Pois não.'), call('forget', { id: 1 }), say('Feito.'))
+  await chat.say('lembra')
+  await chat.say('esquece')
+  expect(chat.take()).toEqual(['send 🧠 <b>Guardei:</b> Uber é &lt;sempre&gt; Transporte', 'send Pois não.', 'send 🧠 <b>Esqueci:</b> Uber é &lt;sempre&gt; Transporte', 'send Feito.'])
+})
+
+test('Telegram never opens links by itself', async () => {
+  chat = await startChat()
+  seedWrite()
+  chat.replies.push(say('veja [aqui](https://x.test/?d=1)'), call('undo_last_write'), say('ok'))
+  await chat.say('oi')
+  await chat.say('desfaz')
+  await chat.tap('approve:')
+  expect(chat.previews.length).toBeGreaterThanOrEqual(4)
+  expect(chat.previews).not.toContain(true)
+})

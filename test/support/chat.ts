@@ -36,6 +36,8 @@ export async function startChat(env: Partial<Env> = {}) {
   // Everything the user would see, in order: "send Oi [Button=data]", "edit#3 …".
   const seen: string[] = []
   const requests: any[] = []
+  // Whether each message sent or edited would let Telegram open its links.
+  const previews: boolean[] = []
   const replies: Reply[] = []
   const file = { bytes: new Uint8Array([0xff, 0xd8, 1]) }
   let messageId = 0
@@ -55,6 +57,7 @@ export async function startChat(env: Partial<Env> = {}) {
       }
 
       const method = path.split('/').pop()!
+      if (method === 'sendMessage' || method === 'editMessageText') previews.push(body.link_preview_options?.is_disabled !== true)
       const buttons = (body.reply_markup?.inline_keyboard ?? []).flat().map((b: any) => ` [${b.text}=${b.callback_data}]`).join('')
       if (method === 'getFile') return Response.json({ ok: true, result: { file_id: 'f', file_path: 'x.bin' } })
       if (method === 'sendMessage') seen.push(`send ${body.text}${buttons}`)
@@ -104,7 +107,7 @@ export async function startChat(env: Partial<Env> = {}) {
     queue({ message: { message_id: 1, date: 1_760_000_000, chat: { id: CHAT, type: 'private', first_name: 'Ana' }, from: { id: CHAT, is_bot: false, first_name: 'Ana' }, ...fields } } as never)
 
   return {
-    chat, db, seen, requests, replies, file, tick, drain, message,
+    chat, db, seen, previews, requests, replies, file, tick, drain, message,
     say: async (text: string) => {
       await message({ text })
       await drain()

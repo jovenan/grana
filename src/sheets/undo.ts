@@ -1,5 +1,6 @@
 import type { CellValue, SheetsClient } from './client'
 import { columnLetter } from './a1'
+import { looksLikeFormula } from './literal'
 
 // How to revert one write. Values are captured with formulas (not computed values),
 // so restoring them brings back exactly what was there.
@@ -10,7 +11,13 @@ export type UndoOp =
 // Reads a range as formulas, padded to its full size (the API trims trailing blanks).
 export async function snapshot(client: SheetsClient, range: string, rows: number, columns: number): Promise<CellValue[][]> {
   const values = await client.getValues(range, 'FORMULA')
-  return Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, c) => values[r]?.[c] ?? ''))
+  const cells = Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, c) => values[r]?.[c] ?? ''))
+  if (!cells.flat().some(looksLikeFormula)) return cells
+
+  // Text such as "=ABC" reads the same as a formula here, and restoring it would turn it
+  // into one. A formula's result differs from its source; text doesn't.
+  const results = await client.getValues(range, 'UNFORMATTED_VALUE')
+  return cells.map((row, r) => row.map((cell, c) => (looksLikeFormula(cell) && results[r]?.[c] === cell ? `'${cell}` : cell)))
 }
 
 export function blank(rows: number, columns: number): CellValue[][] {

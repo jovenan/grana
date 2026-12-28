@@ -1,5 +1,6 @@
 import { appendExpenses, EXPENSE_COLUMNS, sheetNumber, type Spreadsheet } from '../../sheets/expenses'
 import type { CellValue } from '../../sheets/client'
+import { literalText } from '../../sheets/literal'
 import { blank, snapshot, type UndoOp } from '../../sheets/undo'
 import { AI_SUFFIX } from './shared'
 
@@ -32,7 +33,13 @@ export async function writeExpenses(spreadsheet: Spreadsheet, groups: ExpenseGro
   const undo: UndoOp[] = []
 
   for (const group of groups) {
-    const rows: CellValue[][] = group.expenses.map((e) => [e.date, `${e.description}${AI_SUFFIX}`, e.source, e.category, sheetNumber(e.value)])
+    const rows: CellValue[][] = group.expenses.map((e) => [
+      e.date,
+      literalText(`${e.description}${AI_SUFFIX}`),
+      literalText(e.source),
+      literalText(e.category),
+      sheetNumber(e.value)
+    ])
     const result = await appendExpenses(spreadsheet, group.tab, rows)
     undo.push(result.undo)
     written.push(`${group.expenses.length} em ${result.range}`)

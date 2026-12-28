@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { INCOME_ROWS, sheetNumber } from '../../sheets/expenses'
+import { literalText } from '../../sheets/literal'
 import { snapshot } from '../../sheets/undo'
 import { defineWriteTool, ToolError } from '../registry'
 import { assertUnchanged, brl, html } from './shared'
@@ -36,7 +37,7 @@ export const addIncome = defineWriteTool({
     const row = INCOME_ROWS.first + free
     const range = spreadsheet.client.range(tab, `A${row}:B${row}`)
     return {
-      plan: { range, values: [[description, sheetNumber(value)]], before: [area[free]] },
+      plan: { range, values: [[literalText(description), sheetNumber(value)]], before: [area[free]] },
       preview: `💵 <b>Lançar renda em ${html(tab)}</b>\n• linha ${row}: ${html(description)} · <b>${brl(value)}</b>`
     }
   },

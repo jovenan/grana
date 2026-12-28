@@ -39,6 +39,8 @@ export const CHAT_MESSAGES = {
   revising: '✏️ <b>Ajustando…</b>',
   discarded: '❌ <b>Descartado</b>',
 
+  memorySaved: (text: string) => `🧠 <b>Guardei:</b> ${text}`,
+  memoryForgotten: (text: string) => `🧠 <b>Esqueci:</b> ${text}`,
   memories: (items: string[]) =>
     items.length
       ? `🧠 <b>Preferências guardadas</b>\n\n${items.join('\n')}\n\nPara apagar uma, me diga o número.`

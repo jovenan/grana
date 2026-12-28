@@ -105,5 +105,6 @@ export const BANK_MESSAGES = {
   syncStarted: '🏦 Consultando o banco, senhor…',
   nothingNew: '🏦 Nada novo no cartão, senhor.',
   allInSheet: (count: number) => `🏦 ${count} compra(s) nova(s) no cartão, e todas já estavam na planilha.`,
-  fetchFailed: '⚠️ Não consegui consultar o banco agora. Tento de novo no próximo sync.'
+  fetchFailed: '⚠️ Não consegui consultar o banco agora, senhor. Tento de novo amanhã, ou quando o senhor mandar /sync.',
+  importFailed: '⚠️ A importação do cartão falhou no meio, senhor. As compras não se perderam: entram no próximo sync, ou agora com /sync.'
 }

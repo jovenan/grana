@@ -60,6 +60,8 @@ interface Notices {
   problems?: string
   // Purchases in the sheet that the bank no longer lists.
   missing?: string[]
+  // The last processing failed: run it again even if the next sync brings nothing.
+  retry?: boolean
 }
 
 export interface BankImportDeps {
@@ -135,6 +137,19 @@ export class BankImport {
 
   // ── Jobs ─────────────────────────────────────────────────────────────────────
 
+  // Runs a job. Nobody is watching the daily one, so a failure is always told and the
+  // purchases it left behind go in the next sync.
+  async run(kind: 'bank_fetch' | 'bank_process'): Promise<void> {
+    try {
+      await (kind === 'bank_fetch' ? this.fetch() : this.process())
+      if (kind === 'bank_process') this.setNotices({ ...this.notices(), retry: false })
+    } catch (error) {
+      console.error('Card import failed', kind, error)
+      this.setNotices({ ...this.notices(), retry: true, manual: false })
+      await this.send(BANK_MESSAGES.importFailed).catch((sendError) => console.error('Could not report the failure', sendError))
+    }
+  }
+
   async fetch(): Promise<void> {
     const source = this.source()
     if (!source || this.cards.length === 0) {
@@ -151,7 +166,8 @@ export class BankImport {
       snapshot = await source.fetch(since)
     } catch (error) {
       console.error('Bank fetch failed', error)
-      await this.reportManual(BANK_MESSAGES.fetchFailed)
+      this.setNotices({ ...this.notices(), manual: false })
+      await this.send(BANK_MESSAGES.fetchFailed)
       return
     }
 
@@ -167,7 +183,7 @@ export class BankImport {
     const changes = reconcile(this.deps.transactions.stored(), purchases, since, (month) => this.deps.spreadsheet.monthTabTitle(month))
     const added = this.deps.transactions.apply(changes)
     await this.reportSheetNotices(changes.notices)
-    if (added > 0 || this.deps.transactions.waitingTabs().length > 0) {
+    if (added > 0 || this.notices().retry || this.deps.transactions.waitingTabs().length > 0) {
       if (!this.deps.jobs.hasPending('bank_process')) this.deps.jobs.add('bank_process')
     } else {
       await this.reportManual(BANK_MESSAGES.nothingNew)
@@ -252,6 +268,8 @@ export class BankImport {
 
   async process(): Promise<void> {
     const { transactions, spreadsheet } = this.deps
+    // Items of a batch whose preview never got sent.
+    if (!this.batch()) transactions.returnReviewToNew()
     const fresh = transactions.byState(['new']).length
     let readyWaiting = 0
     for (const { tab, count } of transactions.waitingTabs()) {

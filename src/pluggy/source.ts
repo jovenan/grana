@@ -1,11 +1,13 @@
 import type { BankAccount, BankSnapshot, BankSource, BankTransaction } from '../bank/source'
-import { dayKey, today } from '../utils/dates'
+import { dayKey, formatDate, today } from '../utils/dates'
 import type { PluggyClient } from './client'
 import type { PluggyItem, PluggyTransaction } from './types'
 
 // Item states that need the user to act in Meu Pluggy.
 const BROKEN_STATUSES = new Set(['LOGIN_ERROR', 'OUTDATED', 'WAITING_USER_INPUT'])
 const CONSENT_WARNING_DAYS = 7
+// Meu Pluggy updates once a day; longer than this means it stopped.
+const STALE_DAYS = 3
 const BILL_PAYMENT = /pagamento|pgto|pag fatura|payment/i
 
 function issueOf(item: PluggyItem, now: Date): string | null {
@@ -15,6 +17,9 @@ function issueOf(item: PluggyItem, now: Date): string | null {
     const days = (new Date(item.consentExpiresAt).getTime() - now.getTime()) / 86_400_000
     if (days < 0) return `O consentimento da conexão ${name} expirou.`
     if (days < CONSENT_WARNING_DAYS) return `O consentimento da conexão ${name} expira em ${Math.ceil(days)} dia(s).`
+  }
+  if (item.lastUpdatedAt && now.getTime() - new Date(item.lastUpdatedAt).getTime() > STALE_DAYS * 86_400_000) {
+    return `A conexão ${name} não atualiza desde ${formatDate(new Date(item.lastUpdatedAt))}.`
   }
   return null
 }

@@ -22,6 +22,10 @@ new_sqlite_classes = ["ChatDO"]
 [triggers]
 crons = ["0 13 * * sat", "0 22 * * sun", "0 12 1 * *", "0 0 * * *"]
 
+# Workers Logs: keeps logs queryable in the dashboard (free plan: 200k events/day).
+[observability]
+enabled = true
+
 # Drizzle migrations (src/db/migrations/*.sql) are bundled as text modules.
 [[rules]]
 type = "Text"

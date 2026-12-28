@@ -126,6 +126,8 @@ Parece a linha 34: "Uber", 21/10, R$ 23,10
 | Situação | Comportamento |
 |---|---|
 | Aba do mês não existe ou está oculta | Transação fica `waiting_tab`; um aviso por mês; entra no lote quando a aba existir e estiver visível (ver [Segurança](#segurança-pré-requisito)) |
+| Consulta ao banco ou processamento falhou | Avisa sempre, mesmo no sync diário; as compras que ficaram para trás entram no próximo sync |
+| Conexão sem atualizar há mais de 3 dias | Avisa uma vez |
 | Conexão caiu ou consentimento expirou | Aviso uma vez: "Reconecte no Meu Pluggy" + `[Já reconectei]` (dispara o sync) |
 | Texto enviado com lote aberto | Vai para o agente normalmente; o lote continua aberto (texto como correção do lote fica para depois) |
 | `/sync` | Força o sync agora |

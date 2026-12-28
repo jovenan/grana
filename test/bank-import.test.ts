@@ -29,13 +29,14 @@ function setup() {
   for (const file of readdirSync(dir).filter((name) => name.endsWith('.sql')).sort()) sqlite.exec(readFileSync(dir + file, 'utf8'))
   const db = drizzle(sqlite, { schema }) as unknown as Db
 
-  const bank = { transactions: [] as PluggyTransaction[] }
+  const bank = { transactions: [] as PluggyTransaction[], down: false, lastUpdatedAt: new Date().toISOString() }
   const bill = { id: 'bill', dueDate: '2030-02-05T00:00:00.000Z' }
   globalThis.fetch = (async (input: string | URL | Request) => {
+    if (bank.down) return new Response('', { status: 503 })
     const path = new URL(String(input)).pathname
     const body =
       path === '/auth' ? { apiKey: 'key' }
-      : path.startsWith('/items/') ? { id: 'item', status: 'UPDATED' }
+      : path.startsWith('/items/') ? { id: 'item', status: 'UPDATED', lastUpdatedAt: bank.lastUpdatedAt }
       : path === '/accounts' ? { results: [{ id: 'acc', itemId: 'item', type: 'CREDIT', name: 'C6' }] }
       : path === '/bills' ? { results: [bill] }
       : { results: bank.transactions, next: null }
@@ -47,6 +48,7 @@ function setup() {
   const edited: string[] = []
   const sheet: Expense[] = []
   const updates: Array<[string, unknown[][]]> = []
+  const fail = { sheet: false, preview: false }
   const jobs: string[] = []
   const transactions = new BankTransactionStore(db)
   const bankImport = new BankImport({
@@ -56,6 +58,7 @@ function setup() {
     },
     api: {
       sendMessage: async (_chat: number, text: string, options?: { reply_markup?: { inline_keyboard: Array<Array<{ callback_data: string }>> } }) => {
+        if (fail.preview && text.includes('Para lançar')) throw new Error('telegram down')
         buttons.push(...(options?.reply_markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? []))
         return { message_id: sent.push(text) }
       },
@@ -66,7 +69,10 @@ function setup() {
       monthTabTitle: (month: string) => `Gastos ${month}`,
       hasTab: async () => true,
       expenseTab: async (title: string) => ({ sheetId: 1, title, rowCount: 100 }),
-      expensesIn: async () => sheet,
+      expensesIn: async () => {
+        if (fail.sheet) throw new Error('sheets down')
+        return sheet
+      },
       optionsIn: async () => ({ sources: ['C6'], categories: ['Lazer'] }),
       client: {
         range: (tab: string, cells: string) => `${tab}!${cells}`,
@@ -78,6 +84,9 @@ function setup() {
     transactions,
     settings: new SettingsStore(db),
     jobs: { hasPending: () => false, add: (kind: string) => jobs.push(kind) },
+    memories: { list: () => [] },
+    claude: { beta: { messages: { create: async () => ({ content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 1, output_tokens: 1 } }) } } },
+    recordUsage: async () => {},
     chatId: () => 1
   } as unknown as BankImportDeps)
   const saveToSheet = (id: string, tab: string) => {
@@ -89,7 +98,7 @@ function setup() {
     const data = buttons.find((button) => button.startsWith(`bank:${action}:`))!
     return bankImport.handleCallback({ id: 'q', data, message: { message_id: 1, chat: { id: 1 } } } as never, parseBankCallback(data)!)
   }
-  return { bank, bankImport, transactions, sent, edited, sheet, updates, click, jobs, saveToSheet }
+  return { fail, bank, bankImport, transactions, sent, edited, sheet, updates, click, jobs, saveToSheet }
 }
 
 test('a pending purchase is proposed, and its confirmation is not proposed again', async () => {
@@ -189,3 +198,44 @@ test('a refund can be written as a negative line instead', async () => {
   expect(edited[0]).toContain('lançado como negativo')
   expect(transactions.stored().map((tx) => [tx.id, tx.state])).toEqual([['p1', 'imported'], ['back', 'imported']])
 })
+
+test('a bank failure is told, even in the daily run', async () => {
+  const { bank, bankImport, sent } = setup()
+  bank.down = true
+  await bankImport.run('bank_fetch')
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('Não consegui consultar o banco')
+})
+
+test('a connection that stopped updating is told once', async () => {
+  const { bank, bankImport, sent } = setup()
+  bank.lastUpdatedAt = daysAgo(5)
+  await bankImport.run('bank_fetch')
+  await bankImport.run('bank_fetch')
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('não atualiza desde')
+})
+
+for (const step of ['sheet', 'preview'] as const) {
+  test(`purchases left behind by a ${step} failure go in the next sync`, async () => {
+    const { bank, bankImport, fail, jobs, sent } = setup()
+    bank.transactions = [purchase({})]
+    await bankImport.run('bank_fetch')
+    fail[step] = true
+    await bankImport.run('bank_process')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('falhou no meio')
+
+    // Nothing new at the bank, and still they are processed.
+    fail[step] = false
+    jobs.length = 0
+    await bankImport.run('bank_fetch')
+    expect(jobs).toEqual(['bank_process'])
+    await bankImport.run('bank_process')
+    expect(sent[1]).toContain('LOJA X')
+
+    jobs.length = 0
+    await bankImport.run('bank_fetch')
+    expect(jobs).toEqual([])
+  })
+}

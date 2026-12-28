@@ -679,11 +679,7 @@ export class ChatDO extends DurableObject<Env> {
       return
     }
     if (job.kind === 'bank_fetch' || job.kind === 'bank_process') {
-      try {
-        await (job.kind === 'bank_fetch' ? this.bank.fetch() : this.bank.process())
-      } catch (error) {
-        console.error('Card import failed', job.kind, error)
-      }
+      await this.bank.run(job.kind)
       return
     }
 

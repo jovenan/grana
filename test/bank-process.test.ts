@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { processTransactions, type PendingTx, type ProcessDeps, type ResolvedTx } from '../src/bank/process'
+import { batchPreview } from '../src/bank/messages'
+import { describe, processTransactions, type PendingTx, type ProcessDeps, type ResolvedTx } from '../src/bank/process'
 import type { Expense } from '../src/sheets/expenses'
 
 const CATEGORIES = ['Transporte', 'Lazer', 'Restaurantes e Delivery', 'Mercado']
@@ -150,4 +151,24 @@ test('a refund matching nothing, or a purchase of another bill, is a negative li
     { id: 'late', value: -50, suggestion: 'Lazer' },
     { id: 'part', value: -7, suggestion: null }
   ])
+})
+
+test('a counter the bank already wrote is not repeated', () => {
+  const second = { installmentNumber: 2, totalInstallments: 3 }
+  expect(describe({ description: 'Tiktok Sh 2/3', ...second })).toBe('Tiktok Sh (2/3)')
+  expect(describe({ description: 'LOJA X', ...second })).toBe('LOJA X (2/3)')
+  expect(describe({ description: 'LOJA 12/3', ...second })).toBe('LOJA 12/3 (2/3)')
+  expect(describe({ description: 'BAR 2/3', installmentNumber: null, totalInstallments: null })).toBe('BAR 2/3')
+})
+
+test('the preview names the card on each line when there is more than one', async () => {
+  const cards = [
+    { accountId: 'acc-c6', source: 'C6', dueDay: 5, closingDaysBeforeDue: 8 },
+    { accountId: 'acc-nu', source: 'Nubank', dueDay: 7, closingDaysBeforeDue: 8 }
+  ]
+  const batch = [tx('a', '2026-10-10', 'LOJA X', 10), tx('b', '2026-10-11', 'LOJA Y', 20, { accountId: 'acc-nu' })]
+  const { items } = await processTransactions(batch, deps({ 'Gastos 11/2026': [] }, { cards }).value)
+  expect(batchPreview(items, 0)).toContain('1. 10/10 · C6 · LOJA X')
+  expect(batchPreview(items, 0)).toContain('2. 11/10 · Nubank · LOJA Y')
+  expect(batchPreview(items.slice(0, 1), 0)).toContain('1. 10/10 · LOJA X')
 })

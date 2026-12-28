@@ -85,12 +85,13 @@ export interface ProcessResult {
 }
 
 // Description as written in the sheet: installments carry "(k/n)", like the ones the
-// agent creates.
+// agent creates. Some banks already end the name with "k/n" (Nubank): not repeated.
 export function describe(tx: Pick<PendingTx, 'description' | 'installmentNumber' | 'totalInstallments'>): string {
   const base = tx.description.trim()
-  return tx.totalInstallments && tx.totalInstallments > 1 && tx.installmentNumber
-    ? `${base} (${tx.installmentNumber}/${tx.totalInstallments})`
-    : base
+  if (!tx.totalInstallments || tx.totalInstallments <= 1 || !tx.installmentNumber) return base
+  const counter = `${tx.installmentNumber}/${tx.totalInstallments}`
+  const name = base.endsWith(` ${counter}`) ? base.slice(0, -counter.length).trim() : base
+  return `${name} (${counter})`
 }
 
 // Matches new card purchases against the sheet and suggests categories. Nothing is

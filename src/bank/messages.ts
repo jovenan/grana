@@ -15,9 +15,9 @@ function mark(item: BatchItem): string {
 
 // The batch preview: one line per purchase, grouped by tab.
 export function batchPreview(items: BatchItem[], inSheet: number, cancelled: ProcessResult['cancelled'] = []): string {
-  const sources = [...new Set(items.map((item) => item.source))].join(', ')
+  const sources = [...new Set(items.map((item) => item.source))]
   const total = items.reduce((sum, item) => sum + item.value, 0)
-  const lines = [`🏦 <b>Cartão ${html(sources)} — ${items.length + inSheet} transações novas</b>`]
+  const lines = [`🏦 <b>${sources.length > 1 ? 'Cartões' : 'Cartão'} ${html(sources.join(', '))} — ${items.length + inSheet} transações novas</b>`]
   if (inSheet > 0) lines.push(`${inSheet} já ${inSheet === 1 ? 'estava' : 'estavam'} na planilha.`)
   if (cancelled.length > 0) lines.push(`↩️ Estornadas, não entram: ${cancelled.map((c) => `${isoShort(c.date)} ${html(c.description)} (${brl(c.amount)})`).join(', ')}.`)
   lines.push('', `Para lançar (${items.length} · ${brl(total)}):`)
@@ -28,7 +28,8 @@ export function batchPreview(items: BatchItem[], inSheet: number, cancelled: Pro
     for (const item of items.filter((candidate) => candidate.tab === tab)) {
       number++
       const closing = item.closingDay ? ' · 🗓️ dia do fechamento' : ''
-      lines.push(`${number}. ${shortDate(item.date)} · ${html(item.description)} · ${mark(item)} · <b>${brl(item.value)}</b>${closing}`)
+      const card = sources.length > 1 ? `${html(item.source)} · ` : ''
+      lines.push(`${number}. ${shortDate(item.date)} · ${card}${html(item.description)} · ${mark(item)} · <b>${brl(item.value)}</b>${closing}`)
     }
   }
 

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
 import { call, say, startChat } from './support/chat'
-import { writes } from '../src/db/schema'
+import { bankTransactions, writes } from '../src/db/schema'
 
 let chat: Awaited<ReturnType<typeof startChat>>
 afterEach(() => chat.stop())
@@ -183,4 +183,18 @@ test('jobs wait for the chat to be idle and never break it', async () => {
   chat.replies.push(say('oi'))
   await chat.say('oi')
   expect(chat.take()).toEqual(['send oi'])
+})
+
+test('the agent sees discarded purchases and refuses unknown references', async () => {
+  chat = await startChat()
+  chat.db.insert(bankTransactions).values({
+    id: 'aaaaaaaa-1', accountId: 'acc', date: '2026-12-04', description: 'SHOPEE', amount: 36.99, state: 'ignored', tab: 'Gastos 01/2027', source: 'C6', createdAt: 1, updatedAt: 1
+  }).run()
+  chat.replies.push(call('list_discarded_purchases', { text: 'shopee' }), call('restore_purchases', { refs: ['zzz'] }), call('restore_purchases', { refs: ['aaaaaaaa'] }), say('Recuperada.'))
+  await chat.say('recupera a da shopee')
+  const results = chat.requests.at(-1).messages.flatMap((m: any) => (Array.isArray(m.content) ? m.content : [])).filter((b: any) => b.type === 'tool_result')
+  expect(results[0].content).toContain('aaaaaaaa | 04/12/2026 | SHOPEE | C6 | R$ 36,99')
+  expect(results[1]).toMatchObject({ is_error: true, content: expect.stringContaining('zzz') })
+  expect(results[2].content).toContain('1 compra(s) recuperada(s)')
+  expect(chat.take()[0]).toBe('send Recuperada.')
 })

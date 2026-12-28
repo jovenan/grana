@@ -9,10 +9,18 @@ import { NotExpenseTabError, SheetNotFoundError, TabNotAllowedError } from '../s
 import { SheetsWriteBlockedError } from '../sheets/client'
 import type { UndoOp } from '../sheets/undo'
 
+// Card purchases the user refused in the import preview.
+export interface DiscardedPurchases {
+  list(): Array<{ ref: string; date: string; description: string; source: string; amount: number; tab: string }>
+  // Puts them back in line for a new preview.
+  restore(refs: string[]): void
+}
+
 export interface ToolContext {
   spreadsheet: Spreadsheet
   // Credit cards whose expenses go to the month their bill is due.
   cards: CardConfig[]
+  discarded: DiscardedPurchases
   memories: MemoryStore
   files: FileStore
   writes: WriteStore

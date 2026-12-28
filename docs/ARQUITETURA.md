@@ -131,6 +131,7 @@ O webhook não agenda alarm enquanto um passo está em execução; o próprio pa
 | `delete_expenses` | escrita | limpa C–G das linhas (não mexe no painel) |
 | `add_income` | escrita | primeira linha livre de A2:B5, só quando pedido |
 | `undo_last_write` | escrita | reverte a última escrita registrada |
+| `list_discarded_purchases`, `restore_purchases` | cartão | compras recusadas na prévia; recuperar só as devolve para uma prévia nova |
 | `remember`, `forget`, `list_memories` | memória | sem aprovação |
 
 Ferramentas de escrita têm duas fases:

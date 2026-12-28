@@ -61,9 +61,11 @@ export function parseBankCallback(data: string | undefined): BankCallback | null
 export function bankPreviewKeyboard(token: string, suggested: number, total: number): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      ...(suggested > 0 ? [[{ text: `✅ Gravar ${suggested} sugerido${suggested === 1 ? '' : 's'}`, callback_data: bankData('save', token) }]] : []),
-      [{ text: `🔎 Revisar ${total}`, callback_data: bankData('review', token) }],
-      [{ text: '🗑️ Ignorar lote', callback_data: bankData('ignore', token) }]
+      ...(suggested > 0 ? [[{ text: `✅ Gravar ${suggested === total ? 'tudo' : `${suggested} com categoria`}`, callback_data: bankData('save', token) }]] : []),
+      [
+        { text: '🔎 Revisar', callback_data: bankData('review', token) },
+        { text: '🗑️ Ignorar', callback_data: bankData('ignore', token) }
+      ]
     ]
   }
 }
@@ -109,9 +111,9 @@ export function bankReviewKeyboard(
 export function bankRemovalKeyboard(token: string, refund: boolean): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
-      [{ text: '🗑️ Remover a linha', callback_data: bankData('rm', token) }],
-      ...(refund ? [[{ text: '➖ Lançar como negativo', callback_data: bankData('neg', token) }]] : []),
-      [{ text: 'Deixar como está', callback_data: bankData('keep', token) }]
+      [{ text: '🗑️ Remover', callback_data: bankData('rm', token) }],
+      ...(refund ? [[{ text: '➖ Lançar negativo', callback_data: bankData('neg', token) }]] : []),
+      [{ text: '👌 Manter', callback_data: bankData('keep', token) }]
     ]
   }
 }

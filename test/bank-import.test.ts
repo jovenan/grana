@@ -62,7 +62,7 @@ function setup() {
     },
     messenger: new Messenger({
       sendMessage: async (_chat: number, text: string, options?: Markup) => {
-        if (fail.preview && text.includes('Para lançar')) throw new Error('telegram down')
+        if (fail.preview && text.includes('nova')) throw new Error('telegram down')
         collect(options)
         return { message_id: sent.push(text) }
       },
@@ -136,9 +136,9 @@ test('changes to a purchase in the sheet are told once', async () => {
   await bankImport.fetch()
   expect(jobs).toEqual([])
   expect(sent).toHaveLength(1)
-  expect(sent[0]).toContain('o valor passou de')
-  expect(sent[0]).toContain('<b>Gastos 02/2030</b>')
-  expect(sent[0]).toContain('OUTRA')
+  expect(sent[0]).toContain('→ <b>R$ 55,00')
+  expect(sent[0]).toContain('para <b>02/2030</b>')
+  expect(sent[0]).toContain('Outra')
 })
 
 test('a purchase that vanished asks before removing its row, and may come back', async () => {
@@ -153,7 +153,7 @@ test('a purchase that vanished asks before removing its row, and may come back',
   await bankImport.fetch()
   await bankImport.fetch()
   expect(sent).toHaveLength(1)
-  expect(sent[0]).toContain('Posso remover essa linha?')
+  expect(sent[0]).toContain('Remover a linha?')
   expect(updates).toEqual([])
 
   // The row moved before the answer: the current one is cleared.
@@ -179,7 +179,7 @@ test('a refund of a saved purchase asks; an edited row is never cleared', async 
   await bankImport.fetch()
   await bankImport.process()
   expect(sent).toHaveLength(1)
-  expect(sent[0]).toContain('Estorno no cartão')
+  expect(sent[0]).toContain('Estorno em')
   expect(transactions.byState(['new'])).toEqual([])
 
   sheet[0] = { ...sheet[0], value: 60 }
@@ -202,7 +202,7 @@ test('a refund can be written as a negative line instead', async () => {
   await click('neg')
   expect(updates).toHaveLength(1)
   expect(updates[0][1]).toMatchObject([[expect.any(String), 'Refund - AI GENERATED', 'C6', 'Lazer', '-50,00']])
-  expect(edited[0]).toContain('lançado como negativo')
+  expect(edited[0]).toContain('Lançado como negativo')
   expect(transactions.stored().map((tx) => [tx.id, tx.state])).toEqual([['p1', 'imported'], ['back', 'imported']])
 })
 
@@ -231,7 +231,7 @@ for (const step of ['sheet', 'preview'] as const) {
     fail[step] = true
     await bankImport.run('bank_process')
     expect(sent).toHaveLength(1)
-    expect(sent[0]).toContain('falhou no meio')
+    expect(sent[0]).toContain('importação falhou')
 
     // Nothing new at the bank, and still they are processed.
     fail[step] = false
@@ -239,7 +239,7 @@ for (const step of ['sheet', 'preview'] as const) {
     await bankImport.run('bank_fetch')
     expect(jobs).toEqual(['bank_process'])
     await bankImport.run('bank_process')
-    expect(sent[1]).toContain('LOJA X')
+    expect(sent[1]).toContain('Loja X')
 
     jobs.length = 0
     await bankImport.run('bank_fetch')
@@ -258,13 +258,13 @@ test('the preview buttons: save the suggested, then review the rest', async () =
   ]
   await bankImport.run('bank_fetch')
   await bankImport.run('bank_process')
-  expect(sent[0]).toContain('Para lançar (4')
+  expect(sent[0]).toContain('4 compras novas')
 
   await click('save')
   expect(updates).toHaveLength(1)
   expect(updates[0][1]).toMatchObject([[expect.any(String), 'LOJA X - AI GENERATED', 'C6', 'Lazer', '50,00']])
-  expect(edited[0]).toContain('Gravados 1</b> · 3 para revisar')
-  expect(sent[1]).toContain('<b>2 de 4</b> · BAR Y')
+  expect(edited[0]).toContain('1 gravada</b> · faltam 3')
+  expect(sent[1]).toContain('<b>2/4 · Bar Y</b>')
 
   await click('cat')
   expect(updates[1][1]).toMatchObject([[expect.any(String), 'BAR Y - AI GENERATED', 'C6', 'Lazer', '20,00']])
@@ -282,11 +282,34 @@ test('ignoring a batch, and a new batch replacing the open one', async () => {
   bank.transactions.push(purchase({ id: 'p2', description: 'BAR Y', amount: 20 }))
   await bankImport.run('bank_fetch')
   await bankImport.run('bank_process')
-  expect(edited[0]).toContain('Substituída pela prévia nova')
-  expect(sent[1]).toContain('Para lançar (2')
+  expect(edited[0]).toContain('prévia mais nova')
+  expect(sent[1]).toContain('2 compras novas')
 
   await click('ignore')
-  expect(edited[1]).toContain('Lote ignorado')
+  expect(edited[1]).toContain('Ignorado')
   expect(transactions.stored().map((tx) => tx.state)).toEqual(['ignored', 'ignored'])
+  expect(updates).toEqual([])
+})
+
+test('discarded purchases can be listed and brought back to a new preview', async () => {
+  const { bank, bankImport, transactions, sent, jobs, updates, click } = setup()
+  bank.transactions = [
+    purchase({ id: 'aaaaaaaa-1' }),
+    purchase({ id: 'bbbbbbbb-1', description: 'TARIFA', amount: 98 }),
+    purchase({ id: 'cccccccc-1', description: 'Estorno TARIFA', amount: -98, type: 'CREDIT', date: daysAgo(4) })
+  ]
+  await bankImport.run('bank_fetch')
+  await bankImport.run('bank_process')
+  await click('ignore')
+  // The fee and its refund canceled out: not something the user discarded.
+  expect(bankImport.discarded.list()).toMatchObject([{ ref: 'aaaaaaaa', description: 'LOJA X', source: 'C6', amount: 50 }])
+
+  jobs.length = 0
+  bankImport.discarded.restore(['aaaaaaaa'])
+  expect(jobs).toEqual(['bank_process'])
+  expect(bankImport.discarded.list()).toEqual([])
+  await bankImport.run('bank_process')
+  expect(sent.at(-1)).toContain('1 compra nova')
+  expect(transactions.stored().find((tx) => tx.id === 'aaaaaaaa-1')!.state).toBe('review')
   expect(updates).toEqual([])
 })

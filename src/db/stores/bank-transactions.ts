@@ -194,6 +194,14 @@ export class BankTransactionStore {
     }
   }
 
+  // What the user refused, newest first. Refunds and the purchases they cancelled are
+  // also ignored, but were never the user's choice.
+  discarded(): ResolvedTx[] {
+    const settled = this.resolved()
+    const refunds = new Set(settled.map((tx) => tx.refundedBy))
+    return settled.filter((tx) => tx.state === 'ignored' && !tx.refundedBy && !refunds.has(tx.id)).sort((a, b) => b.date.localeCompare(a.date))
+  }
+
   // Forgets a transaction, so the bank listing it again makes it new.
   forget(id: string): void {
     this.db.delete(bankTransactions).where(eq(bankTransactions.id, id)).run()

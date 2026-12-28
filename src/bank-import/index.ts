@@ -17,6 +17,7 @@ import type { WriteStore } from '../db/stores/writes'
 import type { Spreadsheet } from '../sheets/expenses'
 import { bankReconnectKeyboard, type BankCallback } from '../telegram/keyboards'
 import type { Messenger } from '../telegram/messenger'
+import type { DiscardedPurchases } from '../tools/registry'
 import type { Env } from '../types'
 import { messageTimestamp } from '../utils/dates'
 import { BatchReview } from './batch-review'
@@ -25,6 +26,8 @@ import { cardsFrom, sourceFrom } from './source'
 import { ImportState } from './state'
 
 const DAY_MS = 86_400_000
+// Short enough for the model to copy; the bank's ids are UUIDs.
+const refOf = (id: string) => id.slice(0, 8)
 // How far back each sync reads, counted from the previous one (or from now, on the
 // first). Card purchases stay PENDING until the bill closes, so this must cover a
 // whole billing cycle to see each one confirmed (reconcile.ts).
@@ -77,23 +80,33 @@ export class BankImport {
     const lastSync = this.deps.settings.get('bank_last_sync')
     const accounts = JSON.parse(this.deps.settings.get('bank_accounts') ?? '[]') as BankAccount[]
     const unconfigured = accounts.filter((account) => account.credit && !this.cards.some((card) => card.accountId === account.id))
-    const counts = this.deps.transactions.counts()
-    const waiting = this.deps.transactions.waitingTabs()
+    return BANK_MESSAGES.status({
+      lastSync: lastSync ? messageTimestamp(new Date(Number(lastSync))) : null,
+      cards: this.cards.map((card) => card.source),
+      unconfigured,
+      review: this.deps.transactions.counts().review ?? 0,
+      waiting: this.deps.transactions.waitingTabs()
+    })
+  }
 
-    const lines = [
-      '🏦 <b>Importação do cartão</b>',
-      '',
-      `Último sync: ${lastSync ? messageTimestamp(new Date(Number(lastSync))) : 'nunca'}`,
-      `Cartões: ${this.cards.map((card) => `${card.source} (vence dia ${card.dueDay}, fecha ${card.closingDaysBeforeDue} dias antes)`).join('; ')}`
-    ]
-    if (unconfigured.length) lines.push(`Cartões sem configuração: ${unconfigured.map((a) => `${a.name} (<code>${a.id}</code>)`).join(', ')}`)
-    lines.push(
-      '',
-      `Em revisão: ${counts.review ?? 0}`,
-      `Aguardando aba: ${waiting.length ? waiting.map((w) => `${w.count} em ${w.tab}`).join(', ') : 0}`,
-      `Já estavam na planilha: ${counts.in_sheet ?? 0} · lançadas: ${counts.imported ?? 0} · ignoradas: ${counts.ignored ?? 0}`
-    )
-    return lines.join('\n')
+  // For the agent: what was refused in the preview, and how to get it back. The new
+  // preview comes when the current turn ends.
+  readonly discarded: DiscardedPurchases = {
+    list: () =>
+      this.deps.transactions.discarded().map((tx) => ({
+        ref: refOf(tx.id),
+        date: tx.date.split('-').reverse().join('/'),
+        description: tx.description,
+        source: tx.source,
+        amount: tx.amount,
+        tab: tx.tab
+      })),
+    restore: (refs) => {
+      const { jobs, transactions } = this.deps
+      transactions.setState(transactions.discarded().map((tx) => tx.id).filter((id) => refs.includes(refOf(id))), 'new')
+      this.state.note({ manual: true })
+      if (!jobs.hasPending('bank_process')) jobs.add('bank_process')
+    }
   }
 
   // ── Buttons ──────────────────────────────────────────────────────────────────

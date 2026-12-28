@@ -70,7 +70,7 @@ export class BatchReview {
         await this.saveSuggested(batch)
         return
       case 'review':
-        await this.markPreview(batch, '🔎 <b>Em revisão</b>')
+        await this.markPreview(batch, BANK_MESSAGES.reviewing)
         await this.showNext(batch)
         return
       case 'ignore':
@@ -129,7 +129,7 @@ export class BatchReview {
     }
 
     const remaining = this.deps.transactions.reviewItems()
-    await this.markPreview(batch, `${BANK_MESSAGES.saved(batch.stats.imported)}${remaining.length ? ` · ${remaining.length} para revisar` : ''}`)
+    await this.markPreview(batch, `${BANK_MESSAGES.saved(batch.stats.imported)}${remaining.length ? ` · faltam ${remaining.length}` : ''}`)
     if (remaining.length > 0) await this.showNext(batch)
     else this.deps.state.saveBatch(null)
   }

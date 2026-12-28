@@ -1,3 +1,5 @@
+[![English](https://img.shields.io/badge/English-read-6e7781)](../ARCHITECTURE.md) [![Português](https://img.shields.io/badge/Portugu%C3%AAs-selecionado-1f6feb)](ARQUITETURA.md)
+
 # Arquitetura: agente de finanças no Telegram
 
 O bot deixa de ser um extrator com fluxo fixo e passa a ser um agente com quem se conversa livremente pelo Telegram. O agente lê e escreve na planilha do Google Sheets através de ferramentas, guarda histórico de conversa e memória de longo prazo, e pede confirmação antes de qualquer escrita.
@@ -17,7 +19,7 @@ O bot deixa de ser um extrator com fluxo fixo e passa a ser um agente com quem s
 | Proativos | Cron Triggers do Worker (grátis) acionando o DO do chat | |
 | Cartão de crédito | Importação do Meu Pluggy: código determinístico + uma inferência para categorias, com prévia por botões | Ver [IMPORTACAO-CARTAO.md](IMPORTACAO-CARTAO.md) |
 | Banco | Drizzle ORM (`drizzle-orm/durable-sqlite`), migrações geradas pelo `drizzle-kit` | Schema e queries tipados; migrações versionadas aplicadas no start do DO. |
-| Testes | `bun test` para funções puras e para a trava de escrita do Sheets | Já vem com o Bun; sem dependência extra. |
+| Testes | `bun test` para funções puras, a trava de escrita do Sheets e os fluxos do chat e da importação com serviços falsos | Já vem com o Bun; sem dependência extra. |
 
 ## Produto
 
@@ -26,7 +28,7 @@ O bot deixa de ser um extrator com fluxo fixo e passa a ser um agente com quem s
 - Respostas curtas por padrão (1 a 3 frases), sem justificar escolhas nem oferecer mais coisas no fim. A brevidade vale acima da personalidade.
 - Prévias e confirmações seguem formato fixo e escaneável.
 - Histórico por conversa; `/novo` recomeça. Memória de longo prazo (`remember`/`forget`) sobrevive ao `/novo`.
-- Comandos: `/novo`, `/memoria`, `/custo`, `/cancelar`, `/ajuda`. Os fluxos antigos (`/gasto`, `/ai`) saem.
+- Comandos: `/novo`, `/memoria`, `/custo`, `/sync`, `/banco`, `/cancelar`, `/ajuda`.
 - Escopo: só finanças e planilha, sem web. Perguntas gerais são respondidas com o conhecimento do modelo.
 
 ### Escrita na planilha
@@ -152,7 +154,7 @@ Anexos:
   - a conversa guarda uma assinatura (hash das ferramentas + `PROMPT_VERSION` + prefixo de sandbox); se qualquer um mudar, a próxima mensagem abre uma conversa nova automaticamente. Ao editar o texto do prompt, aumente `PROMPT_VERSION`.
 - `tool_choice` forçado (`any`/`tool`) gera 400: usar `auto` + `strict: true`.
 - Schemas `strict` não aceitam `minimum`/`maximum`. O zod os gera para `.int()`, então são removidos na conversão; a validação continua no zod.
-- Compaction sob demanda (beta `compact-2026-09-04`): depois de uma resposta, se a requisição passou de `COMPACT_AT_TOKENS` (60k), o histórico é resumido. O resumo assinado vira o início do histórico (`conversations.summary_message_id`); as mensagens antigas ficam no banco, mas não são mais enviadas.
+- Compaction sob demanda (beta `compact-2026-09-04`): depois de uma resposta, se a requisição passou de `COMPACT_AT_TOKENS` (60k), o histórico é resumido. O resumo assinado vira o início do histórico (`conversations.summary_message_id`); as mensagens antigas não são mais enviadas, e a limpeza diária as apaga.
 - `/cancelar` e recusas fecham o turno com uma mensagem do assistente no histórico, para o modelo não retomar o pedido.
 - Histórico sempre válido: toda chamada de ferramenta precisa de resultado na mensagem seguinte. Por isso:
   - a aprovação pendente é gravada antes de a prévia ser enviada;
@@ -176,7 +178,7 @@ Anexos:
 | `uploads` | arquivos enviados à Files API (apagados quando saem do histórico ativo) |
 | `bank_transactions` | transações do cartão vistas pelo import (nunca apagadas) |
 | `usage` | tokens e custo por mês (`/custo`, alerta de 80%) |
-| `settings` | chat id, nome do usuário, teto e modelo escolhidos no alerta; estado do import do cartão (último sync, lote aberto, avisos) |
+| `settings` | chat id, nome do usuário, teto e modelo escolhidos no alerta; estado do import do cartão (último sync, lote aberto, avisos, perguntas) |
 
 ### Limpeza diária
 
@@ -215,7 +217,7 @@ src/
     state.ts            lote aberto, avisos e perguntas, em settings
     source.ts           cartões e fonte (Pluggy ou a falsa do dev)
 
-  commands/             /start /novo /cancelar /memoria /custo /ajuda
+  commands/             /start /novo /cancelar /memoria /custo /sync /banco /ajuda
   proactive/            lembrete, resumo semanal, fechamento do mês (cron → ação)
 
   agent/                não conhece Telegram nem DO
@@ -232,11 +234,11 @@ src/
   tools/                cada ferramenta = schema zod + execute (leitura) ou prepare/apply (escrita)
     registry.ts
     sheets/             ferramentas da planilha, uma por arquivo + shared.ts
-    files.ts, memory.ts, undo-last-write.ts
+    files.ts, memory.ts, discarded.ts, undo-last-write.ts
 
   sheets/               acesso ao Google Sheets, sem IA
     auth.ts             JWT da service account
-    client.ts           REST + trava de escrita (SHEETS_SANDBOX_PREFIX) + cache da lista de abas
+    client.ts           REST + travas de escrita (writableTabs, SHEETS_SANDBOX_PREFIX) + cache da lista de abas
     expenses.ts         layout da aba mensal, leitura, posição de novas linhas, crescimento da tabela
     undo.ts             snapshot e operações de desfazer
     a1.ts               notação A1
@@ -276,20 +278,20 @@ Princípios:
   - os três crons, compaction, alerta de teto com troca para o Haiku 5.5, e `/cancelar` com prévia pendente.
 - Crescimento da tabela: com a aba cheia até a última linha, as linhas novas entraram dentro da faixa e a fórmula foi de `G2:G125` para `G2:G147`, com o total correto.
 - Custo: ~US$ 0,004 por chamada ao Sonnet 5.5 (effort medium); uma pergunta usa 1–3 chamadas e um lançamento aprovado, 2–3.
-- Bundle: ~400 KiB gzip (limite do plano free: 3 MB).
+- Bundle: ~420 KiB gzip (limite do plano free: 3 MB).
 
 ## Ambientes
 
 | Ambiente | Onde | Telegram | Planilha |
 |---|---|---|---|
 | `dev` | `wrangler dev` local | falso (`scripts/dev/fake-telegram.ts`) | só abas `TESTE ` (`SHEETS_SANDBOX_PREFIX`); cartão com fonte falsa (`BANK_SOURCE = "fake"`) |
-| `staging` | Worker `telegram-api-bot-staging` | bot de teste | planilha real, todas as abas; Workers Logs ligado; sem crons |
-| produção | Worker `telegram-api-bot` | bot real | planilha real; crons ligados |
+| `staging` | Worker `telegram-api-bot-staging` | bot de teste | planilha real; Workers Logs ligado; sem crons |
+| produção | Worker `telegram-api-bot` | bot real | planilha real; Workers Logs e crons ligados |
 
 No staging, `GET /debug/messages` devolve as últimas mensagens da conversa (só texto e nomes de ferramentas) para depurar o comportamento do agente. A rota só existe quando o secret `DEBUG_TOKEN` está configurado e exige `Authorization: Bearer <token>`; em produção esse secret não existe.
 
 ## Pendências conhecidas
 
 - O `/cancelar` só age entre passos: uma resposta que sai numa única chamada termina antes.
-- A aba `Gastos 10/2026` real está cheia: o primeiro lançamento do bot vai inserir linhas dentro da faixa das fórmulas (comportamento validado nas abas TESTE).
+- Quando uma aba real está cheia, o primeiro lançamento do bot insere linhas dentro da faixa das fórmulas (comportamento validado nas abas TESTE).
 - Mensagens "rich" do Telegram (Bot API 10.x) e streaming de resposta não foram usados; a resposta sai inteira, em HTML.

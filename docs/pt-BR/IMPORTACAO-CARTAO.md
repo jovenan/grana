@@ -1,8 +1,10 @@
+[![English](https://img.shields.io/badge/English-read-6e7781)](../CARD-IMPORT.md) [![Português](https://img.shields.io/badge/Portugu%C3%AAs-selecionado-1f6feb)](IMPORTACAO-CARTAO.md)
+
 # Plano: importação automática do cartão de crédito (Pluggy)
 
 O bot passa a buscar sozinho as compras do cartão de crédito pelo Meu Pluggy e a propor o lançamento na planilha. Cada compra vem com uma categoria sugerida: pelas regras já aprendidas, quando o estabelecimento é conhecido, ou pelo LLM, quando é novo. Nada é gravado sem a confirmação do usuário. Os demais gastos (Pix, débito, dinheiro, Flash) continuam sendo lançados à mão, pelo chat, como hoje.
 
-Status: **implementado** (todas as fases). Falta ligar em produção: secrets do Pluggy e `PLUGGY_ACCOUNTS` (ver [Configuração](#configuração)).
+Status: **em produção** (todas as fases). Para ligar em outro lugar, configure os secrets do Pluggy e `PLUGGY_ACCOUNTS` (ver [Configuração](#configuração)).
 
 ## Decisões tomadas na implementação
 
@@ -62,8 +64,8 @@ transações da conta de crédito
   │ não
   ▼
 2. Sugestão de categoria
-     regra conhecida ──► 📌 sugestão da regra (sem LLM)
-     senão ────────────► 🤖 sugestão do LLM, ou ❓ sem sugestão
+     regra conhecida ──► sugestão da regra (sem LLM)
+     senão ────────────► sugestão do LLM, ou ❓ sem categoria
   ▼
 3. Prévia do lote ──► usuário confirma ──► grava + grava/atualiza a regra
 ```
@@ -71,36 +73,39 @@ transações da conta de crédito
 ### Prévia do lote (uma por sync com novidades)
 
 ```
-🏦 Cartão Nubank — 13 transações novas
-3 já estavam na planilha.
+🏦 4 compras novas · R$ 220,00
+3 já na planilha · 1 estornada
 
-Para lançar (10 · R$ 702,40):
-1. 18/10 · IFD*RESTAURANTE XYZ · 📌 Alimentação · R$ 52,90
-2. 19/10 · UBER *TRIP · 📌 Transporte · R$ 23,10
-3. 20/10 · PAG*JOSEDASILVA · ❓ · R$ 80,00
-4. 21/10 · UBER *TRIP · ⚠️ parece a linha 34 · R$ 23,10
-5. 22/10 · CINEMARK · 🤖 Lazer · R$ 64,00
-…
-📌 regra aprendida · 🤖 sugestão do LLM · ❓ sem sugestão · ⚠️ possível duplicado
+11/2026
+1. Ifd Restaurante Xyz · R$ 52,90
+    18/10 · Nubank · Alimentação
+2. Pag Josedasilva · R$ 80,00
+    20/10 · C6 · ❓ sem categoria
+3. Uber Trip · R$ 23,10
+    21/10 · C6 · ⚠️ parece a linha 34
+4. Cinemark · R$ 64,00
+    22/10 · C6 · Lazer
 
-[✅ Gravar 8 sugeridos] [Revisar 10] [Ignorar lote]
+[✅ Gravar 2 com categoria]
+[🔎 Revisar] [🗑️ Ignorar]
 ```
 
 | Botão | Efeito |
 |---|---|
-| Gravar N sugeridos | grava, numa escrita só, os itens com sugestão (📌 e 🤖) e grava as regras; os ❓ e ⚠️ seguem para a revisão |
-| Revisar N | revisão item a item de todos os itens do lote |
-| Ignorar lote | todos os itens ficam `ignored` |
+| Gravar N com categoria ("Gravar tudo" quando todos têm) | grava, numa escrita só, os itens com sugestão e grava as regras; os ❓ e ⚠️ seguem para a revisão |
+| Revisar | revisão item a item de todos os itens do lote |
+| Ignorar | todos os itens ficam `ignored` |
 
 As escritas entram no log de `writes`, então o "desfaz o último" do agente continua funcionando.
 
 ### Revisão item a item
 
-Item com sugestão (📌 ou 🤖):
+Item com sugestão:
 ```
-3 de 10 · CINEMARK — R$ 64,00 — 22/10
+3/10 · Cinemark
+R$ 64,00 · 22/10 · C6 · 11/2026
 [✅ Lazer (sugerido)]
-[Alimentação] [Mercado] [Casa] [Transporte] …   ← categorias do dropdown, paginadas
+[Alimentação] [Mercado] [Casa] [Transporte] …   ← dropdown categories, paginated
 [Não lançar] [Pular]
 ```
 
@@ -108,8 +113,10 @@ Item sem sugestão (❓): igual, sem o botão da sugestão.
 
 Possível duplicado (⚠️):
 ```
-4 de 10 · UBER *TRIP — R$ 23,10 — 21/10
-Parece a linha 34: "Uber", 21/10, R$ 23,10
+4/10 · Uber Trip
+R$ 23,10 · 21/10 · C6 · 11/2026
+
+⚠️ Parece a linha 34: Uber · 21/10
 [É o mesmo] [Lançar mesmo assim] [Pular]
 ```
 
@@ -118,7 +125,7 @@ Parece a linha 34: "Uber", 21/10, R$ 23,10
 | Categoria (sugerida ou outra) | grava a linha, grava ou atualiza a regra, `state = imported` |
 | É o mesmo | `state = in_sheet` |
 | Lançar mesmo assim | mostra o item de novo, com os botões de categoria |
-| Não lançar | `state = ignored` |
+| Não lançar | `state = ignored`; o agente pode trazer de volta para uma prévia nova, se você pedir |
 | Pular | continua `new`, volta no próximo lote |
 
 ### Outros fluxos
@@ -131,7 +138,7 @@ Parece a linha 34: "Uber", 21/10, R$ 23,10
 | Conexão caiu ou consentimento expirou | Aviso uma vez: "Reconecte no Meu Pluggy" + `[Já reconectei]` (dispara o sync) |
 | Texto enviado com lote aberto | Vai para o agente normalmente; o lote continua aberto (texto como correção do lote fica para depois) |
 | `/sync` | Força o sync agora |
-| `/banco` | Último sync, contas conectadas, itens pendentes de revisão |
+| `/banco` | Cartões, último sync, itens esperando revisão ou aba |
 
 ## Aba de destino (mês da fatura)
 
@@ -211,8 +218,6 @@ Descrição não serve como critério principal: o usuário escreve "Netflix", o
 
 Cada linha casa com no máximo uma transação. Duas compras de R$ 23,10 no Uber exigem duas linhas. A cada processamento, as transações já resolvidas ocupam primeiro as suas linhas; depois as novas procuram pelo nome e, por fim, só por valor e data. Uma linha escrita pelo bot (`- AI GENERATED`) com outro nome vira pergunta.
 
-Linhas gravadas pelo próprio import ficam fora do match (identificadas pelo sufixo próprio, ver [Em aberto](#em-aberto)).
-
 Limitação conhecida: assinaturas em dólar e recorrentes que mudaram de preço não batem pelo valor exato e podem virar duplicado. Tolerância de valor fica para depois.
 
 ## Categorização
@@ -280,7 +285,7 @@ Muitos estornos chegam só como "Refund", então valem o valor e a data (compra 
 | Estorno | O que acontece |
 |---|---|
 | Já digitado como negativo na aba | só marca como visto |
-| De compra ainda não lançada (ou recusada) | nenhum dos dois é proposto; a prévia cita a compra |
+| De compra ainda não lançada (ou recusada) | nenhum dos dois é proposto; a prévia só conta |
 | De compra que está na planilha | pergunta: remover a linha, lançar como negativo ou deixar |
 | Não bate com nenhuma compra da fatura | entra na prévia como valor negativo |
 
@@ -490,7 +495,7 @@ Um job `maintenance`, disparado pelo cron diário (o mesmo que depois dispara o 
 | Tema | Pergunta | Proposta atual |
 |---|---|---|
 | Parcelas | O import vira a fonte de verdade das parcelas do cartão? O agente para de pré-criar `(2/n)`, `(3/n)` para compras no cartão? | Discutir depois; fora da v1 |
-| Parcelas futuras | A documentação diz que parcelas futuras vêm como `PENDING` (não são importadas); falta ver na conexão real | Rodar `scripts/dev/pluggy-probe.ts` |
+| Parcelas futuras | Varia por banco: o Nubank já lista como `PENDING`, e elas são propostas nas abas dos seus meses; o C6 só mostra cada uma quando é cobrada | Acompanhar no uso real |
 | Vencimento em fim de semana ou feriado | O fechamento muda quando o vencimento é adiado para o dia útil seguinte? | Verificar com faturas reais; até lá, dias corridos |
 | Data no Pluggy | Resolvido na sonda: `date` é o horário da compra em UTC, convertido para o dia em São Paulo (nas parcelas 2+, é a data da cobrança) | — |
 | Fatura aberta | Importar também as `PENDING` da fatura aberta, para o lote sair antes do fechamento? | Resolvido: sim, com conferência na confirmação |

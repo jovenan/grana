@@ -1,3 +1,5 @@
+[![English](https://img.shields.io/badge/English-read-6e7781)](../DEVELOPMENT.md) [![Português](https://img.shields.io/badge/Portugu%C3%AAs-selecionado-1f6feb)](DESENVOLVIMENTO.md)
+
 # Ambiente de desenvolvimento
 
 Permite conversar com o bot localmente, sem Telegram real e sem risco para os dados reais da planilha.
@@ -63,7 +65,7 @@ Os crons são disparados com `bun run dev:chat --cron "<expressão>"` (ver `src/
 
 ## Importação do cartão
 
-No env `dev`, `BANK_SOURCE = "fake"` troca o Pluggy por `scripts/dev/fixtures/bank-transactions.json`: transações sintéticas com datas relativas a hoje, no cartão `fake-c6` (fonte `C6`). Elas incluem compras repetidas, estabelecimentos opacos, uma parcela, uma compra pendente, um pagamento de fatura e um estorno (os três últimos são filtrados).
+No env `dev`, `BANK_SOURCE = "fake"` troca o Pluggy por `scripts/dev/fixtures/bank-transactions.json`: transações sintéticas com datas relativas a hoje, no cartão `fake-c6` (fonte `C6`). Elas incluem compras repetidas, estabelecimentos opacos, uma parcela, uma compra pendente, um pagamento de fatura e um estorno (só o pagamento de fatura é filtrado).
 
 ```bash
 bun run dev:chat "/sync"                         # busca e manda a prévia do lote

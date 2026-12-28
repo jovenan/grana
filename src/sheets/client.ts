@@ -16,15 +16,29 @@ export interface SheetsClientOptions {
   // When set, every write must target a sheet whose title starts with this prefix.
   // Used in development so the real tabs can never be modified.
   writePrefix?: string
+  // When set, every write must target a sheet whose title matches. The Worker passes
+  // the monthly-tab pattern, so no other tab is ever changed even if a tool forgets
+  // to check. Reads are free.
+  writableTabs?: RegExp
+  // When set, only sheets whose title starts with this prefix can be read (the bot in
+  // development, so real data never reaches the model).
+  readPrefix?: string
 }
 
 export type CellValue = string | number | boolean
 export type BatchUpdateRequest = Record<string, unknown>
 
 export class SheetsWriteBlockedError extends Error {
-  constructor(title: string, prefix: string) {
-    super(`Write blocked: sheet "${title}" does not start with "${prefix}"`)
+  constructor(title: string, reason: string) {
+    super(`Write blocked: sheet "${title}" ${reason}`)
     this.name = 'SheetsWriteBlockedError'
+  }
+}
+
+export class SheetsReadBlockedError extends Error {
+  constructor(title: string, prefix: string) {
+    super(`Read blocked: sheet "${title}" does not start with "${prefix}"`)
+    this.name = 'SheetsReadBlockedError'
   }
 }
 
@@ -65,6 +79,7 @@ export class SheetsClient {
   }
 
   async getValues(range: string, render: 'FORMATTED_VALUE' | 'UNFORMATTED_VALUE' | 'FORMULA' = 'FORMATTED_VALUE'): Promise<CellValue[][]> {
+    this.assertReadable(parseSheetTitle(range))
     const data = await this.request<{ values?: CellValue[][] }>(
       'GET',
       `/values/${encodeURIComponent(range)}?valueRenderOption=${render}`
@@ -73,6 +88,7 @@ export class SheetsClient {
   }
 
   async getDataValidation(range: string): Promise<Array<{ row: number; column: number; rule: unknown }>> {
+    this.assertReadable(parseSheetTitle(range))
     const data = await this.request<{ sheets?: Array<{ data?: Array<{ startRow?: number; startColumn?: number; rowData?: Array<{ values?: Array<{ dataValidation?: unknown }> }> }> }> }>(
       'GET',
       `?ranges=${encodeURIComponent(range)}&fields=sheets(data(startRow,startColumn,rowData.values.dataValidation))`
@@ -104,13 +120,10 @@ export class SheetsClient {
   }
 
   async batchUpdate(requests: BatchUpdateRequest[]): Promise<{ replies?: any[] }> {
-    if (this.options.writePrefix) {
+    if (this.options.writePrefix || this.options.writableTabs) {
       const titles = new Map((await this.listSheets()).map((sheet) => [sheet.sheetId, sheet.title]))
-      for (const request of requests) {
-        for (const title of targetTitles(request, titles)) {
-          this.assertWritable(title)
-        }
-      }
+      const targets = requests.flatMap((request) => targetTitles(request, titles))
+      for (const title of targets) this.assertWritable(title)
     }
 
     try {
@@ -125,10 +138,14 @@ export class SheetsClient {
   }
 
   private assertWritable(title: string): void {
-    const prefix = this.options.writePrefix
-    if (prefix && !title.startsWith(prefix)) {
-      throw new SheetsWriteBlockedError(title, prefix)
-    }
+    const { writePrefix, writableTabs } = this.options
+    if (writePrefix && !title.startsWith(writePrefix)) throw new SheetsWriteBlockedError(title, `does not start with "${writePrefix}"`)
+    if (writableTabs && !writableTabs.test(title)) throw new SheetsWriteBlockedError(title, 'is not a monthly tab')
+  }
+
+  private assertReadable(title: string): void {
+    const { readPrefix } = this.options
+    if (readPrefix && !title.startsWith(readPrefix)) throw new SheetsReadBlockedError(title, readPrefix)
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {

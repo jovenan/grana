@@ -1,4 +1,5 @@
 import type { CellValue, SheetInfo, SheetsClient } from './client'
+import { normalize } from '../utils/text'
 import { blank, type UndoOp } from './undo'
 
 // Layout of a monthly "Gastos MM/YYYY" tab:
@@ -42,6 +43,20 @@ export class SheetNotFoundError extends Error {
   }
 }
 
+export class TabNotAllowedError extends Error {
+  constructor(title: string) {
+    super(`A aba "${title}" não é uma aba mensal "Gastos MM/AAAA": dá para ler com read_range e find_rows, mas não lançar nem alterar.`)
+    this.name = 'TabNotAllowedError'
+  }
+}
+
+// The only tabs the bot may modify, hidden or not: "<prefix>Gastos MM/YYYY". Anything
+// else in the spreadsheet (copies, plans, trips) is read-only.
+export function monthTabPattern(prefix = ''): RegExp {
+  const escaped = prefix.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
+  return new RegExp(`^${escaped}Gastos (0[1-9]|1[0-2])/\\d{4}$`)
+}
+
 // "R$ 1.234,56", "1234,56", "-12,3", 1234.56 → number. Returns null when not numeric.
 export function parseBrl(value: CellValue | undefined): number | null {
   if (typeof value === 'number') return value
@@ -58,10 +73,6 @@ export function parseBrl(value: CellValue | undefined): number | null {
 // Value as typed into the sheet (pt-BR locale): 45.9 → "45,90".
 export function sheetNumber(value: number): string {
   return value.toFixed(2).replace('.', ',')
-}
-
-export function formatBrl(value: number): string {
-  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/ /g, ' ')
 }
 
 // Accepts "10/2026", "2026-10" or "10-2026" and returns the canonical "10/2026".
@@ -120,8 +131,8 @@ function listValues(rule: unknown): string[] {
 }
 
 export interface SpreadsheetOptions {
-  // When set (development), only tabs whose title starts with this prefix are visible,
-  // readable or writable, and monthly tabs are "<prefix>Gastos MM/YYYY".
+  // When set (development), monthly tabs are "<prefix>Gastos MM/YYYY", so only the
+  // test copies are visible, readable or writable.
   sandboxPrefix?: string
 }
 
@@ -156,15 +167,9 @@ export class NotExpenseTabError extends Error {
   }
 }
 
-const normalizeHeader = (value: CellValue | undefined) =>
-  String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-
 export class Spreadsheet {
   readonly prefix: string
+  readonly tabPattern: RegExp
   private headerCache = new Map<string, { at: number; isExpenseTab: boolean }>()
 
   constructor(
@@ -172,23 +177,29 @@ export class Spreadsheet {
     options: SpreadsheetOptions = {}
   ) {
     this.prefix = options.sandboxPrefix ?? ''
+    this.tabPattern = monthTabPattern(this.prefix)
   }
 
   monthTabTitle(month: string): string {
     return `${this.prefix}Gastos ${month}`
   }
 
-  async hasTab(title: string): Promise<boolean> {
-    return (await this.tabs(true)).some((sheet) => sheet.title === title)
+  // Every tab the bot may read, hidden ones included (in development, only the test tabs).
+  async tabs(): Promise<SheetInfo[]> {
+    return (await this.client.listSheets()).filter((sheet) => sheet.title.startsWith(this.prefix))
   }
 
-  async tabs(includeHidden = false): Promise<SheetInfo[]> {
-    const sheets = await this.client.listSheets()
-    return sheets.filter((sheet) => sheet.title.startsWith(this.prefix) && (includeHidden || !sheet.hidden))
+  async hasTab(title: string): Promise<boolean> {
+    return (await this.tabs()).some((sheet) => sheet.title === title)
+  }
+
+  // The card import only works on visible months: hiding one keeps old bills out of it.
+  async hasVisibleTab(title: string): Promise<boolean> {
+    return (await this.tabs()).some((sheet) => sheet.title === title && !sheet.hidden)
   }
 
   async tab(title: string): Promise<SheetInfo> {
-    const found = (await this.tabs(true)).find((sheet) => sheet.title === title)
+    const found = (await this.tabs()).find((sheet) => sheet.title === title)
     if (!found) throw new SheetNotFoundError(title)
     return found
   }
@@ -198,21 +209,22 @@ export class Spreadsheet {
     return this.client.getValues(this.client.range(title, cells))
   }
 
-  // A tab is an expense tab by its layout, not its name: copies and renamed months
-  // get the same rules (dropdown validation, panel protection, table growth).
+  // Header of the expense table, checked before reading or writing it, so a month tab
+  // with a broken header is refused instead of misread.
   async isExpenseTab(title: string): Promise<boolean> {
     const cached = this.headerCache.get(title)
     if (cached && Date.now() - cached.at < HEADER_CACHE_MS) return cached.isExpenseTab
 
     await this.tab(title)
     const [header = []] = await this.client.getValues(this.client.range(title, 'C1:G1'))
-    const isExpenseTab = EXPENSE_HEADERS.every((expected, i) => normalizeHeader(header[i]) === expected)
+    const isExpenseTab = EXPENSE_HEADERS.every((expected, i) => normalize(String(header[i] ?? '')) === expected)
     this.headerCache.set(title, { at: Date.now(), isExpenseTab })
     return isExpenseTab
   }
 
   async expenseTab(title: string): Promise<SheetInfo> {
     const tab = await this.tab(title)
+    if (!this.tabPattern.test(title)) throw new TabNotAllowedError(title)
     if (!(await this.isExpenseTab(title))) throw new NotExpenseTabError(title)
     return tab
   }

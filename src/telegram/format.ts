@@ -1,8 +1,6 @@
-const MESSAGE_LIMIT = 4096
+import { escapeHtml } from '../utils/text'
 
-export function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
+const MESSAGE_LIMIT = 4096
 
 function formatInline(text: string): string {
   // Inline code and backslash escapes (\* \_ …) are set aside first so their

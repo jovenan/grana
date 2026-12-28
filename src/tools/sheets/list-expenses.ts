@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { defineTool } from '../registry'
-import { normalize } from './shared'
-import { formatBrl } from '../../sheets/expenses'
+import { normalize } from '../../utils/text'
+import { formatBrl } from '../../utils/text'
 import { expenseTabTitle, tabFields } from './month'
 
 const MAX_LINES = 200
@@ -17,8 +17,8 @@ export const listExpenses = defineTool({
     source: z.string().optional().describe('Filtra pela fonte de saída exata'),
     text: z.string().optional().describe('Filtra por texto contido na descrição')
   }),
-  async execute({ month, sheet, category, source, text }, { spreadsheet }) {
-    const title = expenseTabTitle(spreadsheet, { month, sheet })
+  async execute({ month, category, source, text }, { spreadsheet }) {
+    const title = expenseTabTitle(spreadsheet, { month })
     const all = await spreadsheet.expensesIn(title)
 
     const filtered = all.filter(

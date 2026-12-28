@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { formatBrl, normalizeMonth, parseBrl, parseExpenseRows, parsePanel } from '../src/sheets/expenses'
+import { normalizeMonth, parseBrl, parseExpenseRows, parsePanel } from '../src/sheets/expenses'
+import { formatBrl } from '../src/utils/text'
 
 describe('parseBrl', () => {
   test.each([

@@ -1,4 +1,5 @@
 import type { CellValue, SheetInfo, SheetsClient } from './client'
+import { normalize } from '../utils/text'
 import { blank, type UndoOp } from './undo'
 
 // Layout of a monthly "Gastos MM/YYYY" tab:
@@ -72,10 +73,6 @@ export function parseBrl(value: CellValue | undefined): number | null {
 // Value as typed into the sheet (pt-BR locale): 45.9 → "45,90".
 export function sheetNumber(value: number): string {
   return value.toFixed(2).replace('.', ',')
-}
-
-export function formatBrl(value: number): string {
-  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/ /g, ' ')
 }
 
 // Accepts "10/2026", "2026-10" or "10-2026" and returns the canonical "10/2026".
@@ -170,13 +167,6 @@ export class NotExpenseTabError extends Error {
   }
 }
 
-const normalizeHeader = (value: CellValue | undefined) =>
-  String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-
 export class Spreadsheet {
   readonly prefix: string
   readonly tabPattern: RegExp
@@ -225,7 +215,7 @@ export class Spreadsheet {
 
     await this.tab(title)
     const [header = []] = await this.client.getValues(this.client.range(title, 'C1:G1'))
-    const isExpenseTab = EXPENSE_HEADERS.every((expected, i) => normalizeHeader(header[i]) === expected)
+    const isExpenseTab = EXPENSE_HEADERS.every((expected, i) => normalize(String(header[i] ?? '')) === expected)
     this.headerCache.set(title, { at: Date.now(), isExpenseTab })
     return isExpenseTab
   }

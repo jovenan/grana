@@ -194,11 +194,23 @@ O job `maintenance` (cron das 21h) apaga o que não é mais usado:
 ```
 src/
   index.ts              Worker: webhook (secret, allowlist, chat privado) e crons → DO
-  chat-do.ts            Durable Object: fila, passos, aprovações, anexos, jobs, custo
-  bank-import.ts        importação do cartão: jobs, prévia do lote, revisão, /sync e /banco
+  chat-do.ts            Durable Object: monta as dependências, fila, roteamento e jobs
   maintenance.ts        limpeza diária do banco e dos arquivos na Files API
   types.ts              Env
   messages.ts           textos fixos do bot (pt-BR)
+
+  chat/                 a conversa com o agente
+    agent-turns.ts      turnos: um passo por vez, conversa nova, compaction, /cancelar
+    approvals.ts        prévias das escritas do agente e a resposta do usuário
+    attachments.ts      texto, fotos, PDFs e CSV → blocos para o modelo
+    budget.ts           custo do mês, alerta de 80% e modelo em uso
+
+  bank-import/          liga bank/ ao chat
+    index.ts            jobs (busca e processamento), /sync e /banco
+    batch-review.ts     prévia do lote e revisão item a item
+    removals.ts         perguntas sobre remover linhas (estorno, compra que sumiu)
+    state.ts            lote aberto, avisos e perguntas, em settings
+    source.ts           cartões e fonte (Pluggy ou a falsa do dev)
 
   commands/             /start /novo /cancelar /memoria /custo /ajuda
   proactive/            lembrete, resumo semanal, fechamento do mês (cron → ação)
@@ -226,9 +238,9 @@ src/
     undo.ts             snapshot e operações de desfazer
     a1.ts               notação A1
 
-  telegram/             api (grammY + auto-retry), format (markdown → HTML), files, keyboards
+  telegram/             api (grammY + auto-retry), messenger (envio e edição), format (markdown → HTML), files, keyboards
   db/                   schema Drizzle, migrações, stores
-  utils/                csv, dates (America/Sao_Paulo)
+  utils/                csv, dates (America/Sao_Paulo), text
 
 test/                   bun test
 scripts/

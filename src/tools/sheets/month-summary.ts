@@ -1,6 +1,6 @@
 import { defineTool } from '../registry'
 import { z } from 'zod'
-import { formatBrl } from '../../sheets/expenses'
+import { formatBrl } from '../../utils/text'
 import { expenseTabTitle, tabFields } from './month'
 
 export const monthSummary = defineTool({

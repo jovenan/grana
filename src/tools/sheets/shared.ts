@@ -1,6 +1,6 @@
-import { escapeHtml } from '../../telegram/format'
-import { formatBrl, type ExpenseOptions, type Spreadsheet } from '../../sheets/expenses'
+import type { ExpenseOptions, Spreadsheet } from '../../sheets/expenses'
 import type { CellValue } from '../../sheets/client'
+import { escapeHtml, formatBrl, normalize } from '../../utils/text'
 import { ToolError } from '../registry'
 
 export const AI_SUFFIX = ' - AI GENERATED'
@@ -9,13 +9,6 @@ export const MAX_DELETE_ROWS = 20
 
 export const html = escapeHtml
 export const brl = formatBrl
-
-export const normalize = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .trim()
 
 // Matches a value against a dropdown list, ignoring case and accents, and returns the
 // exact option (the sheet only accepts the canonical spelling).

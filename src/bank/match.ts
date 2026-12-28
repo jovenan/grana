@@ -1,7 +1,7 @@
 import type { Expense } from '../sheets/expenses'
 import { parseSheetDate, type CalendarDay } from '../utils/dates'
 import { sameMerchant } from './rules'
-import { normalize } from './text'
+import { normalize } from '../utils/text'
 
 const NEAR_DAYS = 3
 // Rows the bot wrote carry the name it was given, so another name is a hint that the

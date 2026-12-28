@@ -1,7 +1,8 @@
-import { formatBrl, type Expense, type Spreadsheet } from '../sheets/expenses'
+import type { Expense, Spreadsheet } from '../sheets/expenses'
 import { monthSummary } from '../tools/sheets/month-summary'
 import type { ToolContext } from '../tools/registry'
 import { addDays, dayKey, formatDay, monthLabelOf, parseSheetDate, today, weekday, type CalendarDay } from '../utils/dates'
+import { formatBrl } from '../utils/text'
 
 export type ProactiveKind = 'weekly_reminder' | 'weekly_summary' | 'month_close'
 export type CronJobKind = ProactiveKind | 'maintenance' | 'bank_fetch'

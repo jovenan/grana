@@ -46,7 +46,13 @@ export function bankData(action: BankAction, token = '', ...args: number[]): str
   return ['bank', action, token, ...args].join(':')
 }
 
-export function parseBankCallback(data: string | undefined): { action: BankAction; token: string; args: number[] } | null {
+export interface BankCallback {
+  action: BankAction
+  token: string
+  args: number[]
+}
+
+export function parseBankCallback(data: string | undefined): BankCallback | null {
   const match = data?.match(/^bank:([a-z]+):(\w*)((?::\d+)*)$/)
   if (!match || !BANK_ACTIONS.includes(match[1] as BankAction)) return null
   return { action: match[1] as BankAction, token: match[2], args: match[3].split(':').filter(Boolean).map(Number) }

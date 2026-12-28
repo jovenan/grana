@@ -1,7 +1,7 @@
 import { monthLabelOf } from '../utils/dates'
 import { parseIsoDay } from './bill'
 import type { BankTransaction } from './source'
-import { normalize } from './text'
+import { normalize } from '../utils/text'
 
 const NEAR_DAYS = 3
 

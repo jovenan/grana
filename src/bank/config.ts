@@ -1,4 +1,4 @@
-import { normalize } from './text'
+import { normalize } from '../utils/text'
 
 // Per credit card settings, from the PLUGGY_ACCOUNTS secret:
 //   { "<accountId>": { "source": "C6", "dueDay": 5, "closingDaysBeforeDue": 8 } }

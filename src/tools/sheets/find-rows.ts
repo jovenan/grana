@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { defineTool } from '../registry'
-import { normalize } from './shared'
+import { normalize } from '../../utils/text'
 import { columnLetter } from '../../sheets/a1'
 
 const MAX_RESULTS = 40

@@ -65,6 +65,12 @@ export async function startChat(env: Partial<Env> = {}) {
     }
   })
   process.env.ANTHROPIC_BASE_URL = server.url.origin
+  // Nothing leaves the machine: the spreadsheet is simply unreachable here.
+  const realFetch = globalThis.fetch
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input)
+    return url.startsWith(server.url.origin) ? realFetch(input, init) : Promise.reject(new Error(`blocked: ${new URL(url).host}`))
+  }) as typeof fetch
 
   const sqlite = new Database(':memory:')
   for (const name of readdirSync(migrations).filter((n) => n.endsWith('.sql')).sort()) sqlite.exec(readFileSync(migrations + name, 'utf8'))
@@ -112,6 +118,9 @@ export async function startChat(env: Partial<Env> = {}) {
     },
     // Takes what the user saw since the last call.
     take: () => seen.splice(0),
-    stop: () => server.stop(true)
+    stop: () => {
+      globalThis.fetch = realFetch
+      return server.stop(true)
+    }
   }
 }

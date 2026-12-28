@@ -1,9 +1,11 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
+import type { Api } from 'grammy'
 import { readdirSync, readFileSync } from 'fs'
 import { BankImport, type BankImportDeps } from '../src/bank-import'
 import type { Db } from '../src/db'
+import { Messenger } from '../src/telegram/messenger'
 import * as schema from '../src/db/schema'
 import { BankTransactionStore } from '../src/db/stores/bank-transactions'
 import { SettingsStore } from '../src/db/stores/settings'
@@ -46,6 +48,8 @@ function setup() {
   const sent: string[] = []
   const buttons: string[] = []
   const edited: string[] = []
+  type Markup = { reply_markup?: { inline_keyboard: Array<Array<{ callback_data: string }>> } }
+  const collect = (options?: Markup) => buttons.push(...(options?.reply_markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? []))
   const sheet: Expense[] = []
   const updates: Array<[string, unknown[][]]> = []
   const fail = { sheet: false, preview: false }
@@ -56,15 +60,18 @@ function setup() {
       PLUGGY_CLIENT_ID: 'id', PLUGGY_CLIENT_SECRET: 'secret', PLUGGY_ITEM_IDS: 'item',
       PLUGGY_ACCOUNTS: '{"acc": {"source": "C6", "dueDay": 5, "closingDaysBeforeDue": 8}}'
     },
-    api: {
-      sendMessage: async (_chat: number, text: string, options?: { reply_markup?: { inline_keyboard: Array<Array<{ callback_data: string }>> } }) => {
+    messenger: new Messenger({
+      sendMessage: async (_chat: number, text: string, options?: Markup) => {
         if (fail.preview && text.includes('Para lançar')) throw new Error('telegram down')
-        buttons.push(...(options?.reply_markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? []))
+        collect(options)
         return { message_id: sent.push(text) }
       },
       answerCallbackQuery: async () => true,
-      editMessageText: async (_chat: number, _id: number, text: string) => edited.push(text)
-    },
+      editMessageText: async (_chat: number, _id: number, text: string, options?: Markup) => {
+        collect(options)
+        return edited.push(text)
+      }
+    } as unknown as Api, () => 1),
     spreadsheet: {
       monthTabTitle: (month: string) => `Gastos ${month}`,
       hasTab: async () => true,
@@ -86,8 +93,7 @@ function setup() {
     jobs: { hasPending: () => false, add: (kind: string) => jobs.push(kind) },
     memories: { list: () => [] },
     claude: { beta: { messages: { create: async () => ({ content: [{ type: 'text', text: '{}' }], usage: { input_tokens: 1, output_tokens: 1 } }) } } },
-    recordUsage: async () => {},
-    chatId: () => 1
+    recordUsage: async () => {}
   } as unknown as BankImportDeps)
   const saveToSheet = (id: string, tab: string) => {
     transactions.markInSheet([{ id, tab, source: 'C6', merchantKey: 'loja', category: 'Lazer' }])
@@ -95,7 +101,7 @@ function setup() {
     jobs.length = 0
   }
   const click = (action: string) => {
-    const data = buttons.find((button) => button.startsWith(`bank:${action}:`))!
+    const data = buttons.findLast((button) => button.startsWith(`bank:${action.replace(/:$/, '')}:`))!
     return bankImport.handleCallback({ id: 'q', data, message: { message_id: 1, chat: { id: 1 } } } as never, parseBankCallback(data)!)
   }
   return { fail, bank, bankImport, transactions, sent, edited, sheet, updates, click, jobs, saveToSheet }
@@ -239,3 +245,47 @@ for (const step of ['sheet', 'preview'] as const) {
     expect(jobs).toEqual([])
   })
 }
+
+test('the preview buttons: save the suggested, then review the rest', async () => {
+  const { bank, bankImport, transactions, sent, edited, sheet, updates, click } = setup()
+  sheet.push({ row: 2, date: '01/01/2020', description: 'LOJA X', source: 'C6', category: 'Lazer', value: 1 })
+  bank.transactions = [
+    purchase({}),
+    purchase({ id: 'p2', description: 'BAR Y', amount: 20, date: daysAgo(4) }),
+    purchase({ id: 'p3', description: 'PADARIA Z', amount: 30, date: daysAgo(3) }),
+    purchase({ id: 'p4', description: 'FEIRA W', amount: 40, date: daysAgo(2) })
+  ]
+  await bankImport.run('bank_fetch')
+  await bankImport.run('bank_process')
+  expect(sent[0]).toContain('Para lançar (4')
+
+  await click('save')
+  expect(updates).toHaveLength(1)
+  expect(updates[0][1]).toMatchObject([[expect.any(String), 'LOJA X - AI GENERATED', 'C6', 'Lazer', '50,00']])
+  expect(edited[0]).toContain('Gravados 1</b> · 3 para revisar')
+  expect(sent[1]).toContain('<b>2 de 4</b> · BAR Y')
+
+  await click('cat')
+  expect(updates[1][1]).toMatchObject([[expect.any(String), 'BAR Y - AI GENERATED', 'C6', 'Lazer', '20,00']])
+  await click('drop')
+  await click('skip')
+  expect(edited.at(-1)).toContain('Revisão concluída')
+  expect(Object.fromEntries(transactions.stored().map((tx) => [tx.id, tx.state]))).toEqual({ p1: 'imported', p2: 'imported', p3: 'ignored', p4: 'new' })
+})
+
+test('ignoring a batch, and a new batch replacing the open one', async () => {
+  const { bank, bankImport, transactions, sent, edited, updates, click } = setup()
+  bank.transactions = [purchase({})]
+  await bankImport.run('bank_fetch')
+  await bankImport.run('bank_process')
+  bank.transactions.push(purchase({ id: 'p2', description: 'BAR Y', amount: 20 }))
+  await bankImport.run('bank_fetch')
+  await bankImport.run('bank_process')
+  expect(edited[0]).toContain('Substituída pela prévia nova')
+  expect(sent[1]).toContain('Para lançar (2')
+
+  await click('ignore')
+  expect(edited[1]).toContain('Lote ignorado')
+  expect(transactions.stored().map((tx) => tx.state)).toEqual(['ignored', 'ignored'])
+  expect(updates).toEqual([])
+})

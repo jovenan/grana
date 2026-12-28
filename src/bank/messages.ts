@@ -1,9 +1,8 @@
-import { escapeHtml as html } from '../telegram/format'
+import { escapeHtml as html, formatBrl as brl } from '../utils/text'
 import type { BatchItem, ProcessResult } from './process'
 import type { SheetNotice } from './reconcile'
 import type { RemovalQuestion } from './removal'
 
-const brl = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/ /g, ' ')
 const shortDate = (date: string) => date.slice(0, 5)
 
 function mark(item: BatchItem): string {

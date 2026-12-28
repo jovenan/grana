@@ -3,7 +3,8 @@ import { parseIsoDay, targetMonth } from './bill'
 import type { CardConfig } from './config'
 import { matchByName, matchExpense, rowOf, type MatchCandidate, type MatchResult } from './match'
 import { merchantKey, sameMerchant, suggestCategory, type KnownCategory } from './rules'
-import { normalize, sheetDate } from './text'
+import { normalize } from '../utils/text'
+import { sheetDate } from './text'
 import type { CategorizeItem } from './categorize'
 
 // A transaction waiting to be matched and proposed.

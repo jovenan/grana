@@ -365,7 +365,7 @@ No dev, `BANK_SOURCE = "fake"` (em `[env.dev.vars]`) usa `scripts/dev/fixtures/b
 
 | Arquivo | Mudança |
 |---|---|
-| `src/chat-do.ts` | +1 ramo no `alarm()` para as unidades bank; roteamento de `bank:*` em `handleCallback`. A lógica fica num `BankImport` separado para não inchar o DO |
+| `src/chat-do.ts` | +1 ramo no `alarm()` para as unidades bank; roteamento de `bank:*` em `handleCallback`. A lógica fica num `BankImport` separado (`src/bank-import/`) para não inchar o DO |
 | `src/tools/sheets/add-expense.ts` | Extrair o miolo de `prepare`/`apply` para uma função reutilizável, com sufixo parametrizável e sem expansão de parcelas |
 | `src/db/schema.ts` | tabelas novas + migração (`bun run db:generate`) |
 | `src/index.ts`, `src/proactive/index.ts`, `wrangler.toml` | cron diário mapeado para `bank_fetch` |
@@ -521,7 +521,7 @@ docs/
 src/
   index.ts                      ~ webhook fail closed; cron diário → maintenance e bank_fetch  [S, M, 4]
   chat-do.ts                    ~ fotos/PDFs via Files API; job maintenance; ramo bank no alarm(); callbacks bank:* → BankImport  [M, 1, 2]
-  bank-import.ts                + BankImport: liga bank/ ao DO (jobs, lote aberto, Telegram)  [1, 2]
+  bank-import/                  + BankImport: liga bank/ ao DO (jobs, lote aberto, Telegram)  [1, 2]
   maintenance.ts                + limpeza diária: retenções e delete dos arquivos na Anthropic  [M]
   types.ts                      ~ Env: PLUGGY_*, BANK_SOURCE  [1, 4]
   messages.ts                   ~ /sync e /banco na ajuda; limite de arquivo  [M, 1]

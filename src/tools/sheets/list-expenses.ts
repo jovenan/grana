@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { defineTool } from '../registry'
-import { normalize } from './shared'
-import { formatBrl } from '../../sheets/expenses'
+import { normalize } from '../../utils/text'
+import { formatBrl } from '../../utils/text'
 import { expenseTabTitle, tabFields } from './month'
 
 const MAX_LINES = 200

@@ -1,6 +1,6 @@
-import { appendExpenses, sheetNumber, type Spreadsheet } from '../../sheets/expenses'
+import { appendExpenses, EXPENSE_COLUMNS, sheetNumber, type Spreadsheet } from '../../sheets/expenses'
 import type { CellValue } from '../../sheets/client'
-import type { UndoOp } from '../../sheets/undo'
+import { blank, snapshot, type UndoOp } from '../../sheets/undo'
 import { AI_SUFFIX } from './shared'
 
 export interface PlannedExpense {
@@ -39,4 +39,13 @@ export async function writeExpenses(spreadsheet: Spreadsheet, groups: ExpenseGro
   }
 
   return { written, undo, description: `lançamento de ${groups.flatMap((g) => g.expenses.map((e) => e.description)).join(', ')}` }
+}
+
+// Clears one row of the expense table (C–G), like delete_expenses.
+export async function clearExpense(spreadsheet: Spreadsheet, tab: string, row: number): Promise<UndoOp[]> {
+  const { client } = spreadsheet
+  const range = client.range(tab, `C${row}:G${row}`)
+  const values = await snapshot(client, range, 1, EXPENSE_COLUMNS)
+  await client.updateValues(range, blank(1, EXPENSE_COLUMNS))
+  return [{ type: 'restore', range, values }]
 }

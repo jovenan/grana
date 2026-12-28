@@ -113,11 +113,11 @@ export class BankTransactionStore {
     return this.db
       .select()
       .from(bankTransactions)
-      .where(inArray(bankTransactions.state, ['in_sheet', 'imported']))
+      .where(inArray(bankTransactions.state, ['in_sheet', 'imported', 'ignored']))
       .all()
       .flatMap((row) =>
         row.tab && row.source
-          ? [{ tab: row.tab, source: row.source, amount: row.amount, merchantKey: row.merchantKey ?? '', category: row.category, state: row.state as ResolvedTx['state'], updatedAt: row.updatedAt }]
+          ? [{ id: row.id, date: row.date, description: describe(row), refundedBy: row.refundedBy, tab: row.tab, source: row.source, amount: row.amount, merchantKey: row.merchantKey ?? '', category: row.category, state: row.state as ResolvedTx['state'], updatedAt: row.updatedAt }]
           : []
       )
   }
@@ -184,6 +184,19 @@ export class BankTransactionStore {
 
   setState(ids: string[], state: BankTxState): void {
     this.update(ids, { state, batchOrder: null })
+  }
+
+  // A refund and its purchase are settled together, whatever the user answers.
+  markRefunded(entries: Array<{ refundId: string; purchaseId: string; tab: string; source: string }>, purchaseInSheet: boolean): void {
+    for (const { refundId, purchaseId, tab, source } of entries) {
+      this.update([refundId], { state: 'ignored', tab, source, batchOrder: null })
+      this.update([purchaseId], { refundedBy: refundId, ...(purchaseInSheet ? {} : { state: 'ignored' as const, tab, source, batchOrder: null }) })
+    }
+  }
+
+  // Forgets a transaction, so the bank listing it again makes it new.
+  forget(id: string): void {
+    this.db.delete(bankTransactions).where(eq(bankTransactions.id, id)).run()
   }
 
   clearDuplicate(id: string): void {

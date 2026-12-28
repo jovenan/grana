@@ -7,6 +7,9 @@ import type { Db } from '../src/db'
 import * as schema from '../src/db/schema'
 import { BankTransactionStore } from '../src/db/stores/bank-transactions'
 import { SettingsStore } from '../src/db/stores/settings'
+import { WriteStore } from '../src/db/stores/writes'
+import type { Expense } from '../src/sheets/expenses'
+import { parseBankCallback } from '../src/telegram/keyboards'
 import type { PluggyTransaction } from '../src/pluggy/types'
 
 const realFetch = globalThis.fetch
@@ -40,6 +43,10 @@ function setup() {
   }) as typeof fetch
 
   const sent: string[] = []
+  const buttons: string[] = []
+  const edited: string[] = []
+  const sheet: Expense[] = []
+  const updates: Array<[string, unknown[][]]> = []
   const jobs: string[] = []
   const transactions = new BankTransactionStore(db)
   const bankImport = new BankImport({
@@ -47,8 +54,27 @@ function setup() {
       PLUGGY_CLIENT_ID: 'id', PLUGGY_CLIENT_SECRET: 'secret', PLUGGY_ITEM_IDS: 'item',
       PLUGGY_ACCOUNTS: '{"acc": {"source": "C6", "dueDay": 5, "closingDaysBeforeDue": 8}}'
     },
-    api: { sendMessage: async (_chat: number, text: string) => ({ message_id: sent.push(text) }) },
-    spreadsheet: { monthTabTitle: (month: string) => `Gastos ${month}` },
+    api: {
+      sendMessage: async (_chat: number, text: string, options?: { reply_markup?: { inline_keyboard: Array<Array<{ callback_data: string }>> } }) => {
+        buttons.push(...(options?.reply_markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? []))
+        return { message_id: sent.push(text) }
+      },
+      answerCallbackQuery: async () => true,
+      editMessageText: async (_chat: number, _id: number, text: string) => edited.push(text)
+    },
+    spreadsheet: {
+      monthTabTitle: (month: string) => `Gastos ${month}`,
+      hasTab: async () => true,
+      expenseTab: async (title: string) => ({ sheetId: 1, title, rowCount: 100 }),
+      expensesIn: async () => sheet,
+      optionsIn: async () => ({ sources: ['C6'], categories: ['Lazer'] }),
+      client: {
+        range: (tab: string, cells: string) => `${tab}!${cells}`,
+        getValues: async () => [['before']],
+        updateValues: async (range: string, values: unknown[][]) => updates.push([range, values])
+      }
+    },
+    writes: new WriteStore(db),
     transactions,
     settings: new SettingsStore(db),
     jobs: { hasPending: () => false, add: (kind: string) => jobs.push(kind) },
@@ -59,7 +85,11 @@ function setup() {
     transactions.markImported([{ id, category: 'Lazer' }])
     jobs.length = 0
   }
-  return { bank, bankImport, transactions, sent, jobs, saveToSheet }
+  const click = (action: string) => {
+    const data = buttons.find((button) => button.startsWith(`bank:${action}:`))!
+    return bankImport.handleCallback({ id: 'q', data, message: { message_id: 1, chat: { id: 1 } } } as never, parseBankCallback(data)!)
+  }
+  return { bank, bankImport, transactions, sent, edited, sheet, updates, click, jobs, saveToSheet }
 }
 
 test('a pending purchase is proposed, and its confirmation is not proposed again', async () => {
@@ -93,4 +123,69 @@ test('changes to a purchase in the sheet are told once', async () => {
   expect(sent[0]).toContain('o valor passou de')
   expect(sent[0]).toContain('<b>Gastos 02/2030</b>')
   expect(sent[0]).toContain('OUTRA')
+})
+
+test('a purchase that vanished asks before removing its row, and may come back', async () => {
+  const { bank, bankImport, transactions, sent, edited, sheet, updates, click, saveToSheet } = setup()
+  const other = purchase({ id: 'other', description: 'OUTRA', amount: 9 })
+  bank.transactions = [purchase({}), other]
+  await bankImport.fetch()
+  saveToSheet('p1', 'Gastos 02/2030')
+  sheet.push({ row: 7, date: '', description: 'LOJA X - AI GENERATED', source: 'C6', category: 'Lazer', value: 50 })
+
+  bank.transactions = [other]
+  await bankImport.fetch()
+  await bankImport.fetch()
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('Posso remover essa linha?')
+  expect(updates).toEqual([])
+
+  // The row moved before the answer: the current one is cleared.
+  sheet[0] = { ...sheet[0], row: 8 }
+  await click('rm')
+  expect(updates).toEqual([['Gastos 02/2030!C8:G8', [['', '', '', '', '']]]])
+  expect(edited[0]).toContain('Linha removida')
+  expect(transactions.stored().map((tx) => tx.id)).toEqual(['other'])
+  // A second tap does nothing.
+  await click('rm')
+  expect(updates).toHaveLength(1)
+})
+
+test('a refund of a saved purchase asks; an edited row is never cleared', async () => {
+  const { bank, bankImport, transactions, sent, edited, sheet, updates, click, saveToSheet } = setup()
+  const confirmed = { status: 'POSTED', creditCardMetadata: { billId: 'bill' } } as const
+  bank.transactions = [purchase(confirmed)]
+  await bankImport.fetch()
+  saveToSheet('p1', 'Gastos 02/2030')
+  sheet.push({ row: 7, date: '', description: 'LOJA X', source: 'C6', category: 'Lazer', value: 50 })
+
+  bank.transactions.push(purchase({ ...confirmed, id: 'back', description: 'Refund', amount: -50, type: 'CREDIT', date: daysAgo(1) }))
+  await bankImport.fetch()
+  await bankImport.process()
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('Estorno no cartão')
+  expect(transactions.byState(['new'])).toEqual([])
+
+  sheet[0] = { ...sheet[0], value: 60 }
+  await click('rm')
+  expect(updates).toEqual([])
+  expect(edited[0]).toContain('A linha mudou')
+})
+
+test('a refund can be written as a negative line instead', async () => {
+  const { bank, bankImport, transactions, edited, sheet, updates, click, saveToSheet } = setup()
+  const confirmed = { status: 'POSTED', creditCardMetadata: { billId: 'bill' } } as const
+  bank.transactions = [purchase(confirmed)]
+  await bankImport.fetch()
+  saveToSheet('p1', 'Gastos 02/2030')
+  sheet.push({ row: 7, date: '', description: 'LOJA X', source: 'C6', category: 'Lazer', value: 50 })
+  bank.transactions.push(purchase({ ...confirmed, id: 'back', description: 'Refund', amount: -50, type: 'CREDIT', date: daysAgo(1) }))
+  await bankImport.fetch()
+  await bankImport.process()
+
+  await click('neg')
+  expect(updates).toHaveLength(1)
+  expect(updates[0][1]).toMatchObject([[expect.any(String), 'Refund - AI GENERATED', 'C6', 'Lazer', '-50,00']])
+  expect(edited[0]).toContain('lançado como negativo')
+  expect(transactions.stored().map((tx) => [tx.id, tx.state])).toEqual([['p1', 'imported'], ['back', 'imported']])
 })

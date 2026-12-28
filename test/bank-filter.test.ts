@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { cardForSource, parseCards } from '../src/bank/config'
-import { importable } from '../src/bank/filter'
+import { importable, signed } from '../src/bank/filter'
 import type { BankTransaction } from '../src/bank/source'
 
 const cards = parseCards(JSON.stringify({ 'acc-c6': { source: 'C6', dueDay: 5, closingDaysBeforeDue: 7 } }))
@@ -15,11 +15,12 @@ const tx = (extra: Partial<BankTransaction>): BankTransaction => ({
   ...extra
 })
 
-test('only purchases on configured cards are imported, confirmed or not', () => {
+test('purchases and refunds on configured cards are imported, confirmed or not', () => {
   expect(importable(tx({}), cards)).toBe(true)
   expect(importable(tx({ status: 'pending' }), cards)).toBe(true)
   expect(importable(tx({ kind: 'bill_payment' }), cards)).toBe(false)
-  expect(importable(tx({ kind: 'refund' }), cards)).toBe(false)
+  expect(importable(tx({ kind: 'refund' }), cards)).toBe(true)
+  expect(signed(tx({ kind: 'refund' })).amount).toBe(-23.1)
   expect(importable(tx({ accountId: 'other' }), cards)).toBe(false)
 })
 

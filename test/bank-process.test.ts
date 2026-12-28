@@ -41,7 +41,7 @@ test('matches, suggests and groups by the bill month', async () => {
     'Gastos 12/2026': []
   }
   const resolved: ResolvedTx[] = [
-    { tab: 'Gastos 10/2026', source: 'C6', amount: 40, merchantKey: 'ifd restaurante xyz', category: 'Restaurantes e Delivery', state: 'imported', updatedAt: 1 }
+    { id: 'old', date: '2026-09-20', description: 'IFD*RESTAURANTE XYZ', refundedBy: null, tab: 'Gastos 10/2026', source: 'C6', amount: 40, merchantKey: 'ifd restaurante xyz', category: 'Restaurantes e Delivery', state: 'imported', updatedAt: 1 }
   ]
   const { value, asked } = deps(sheet, { resolved })
 
@@ -97,4 +97,57 @@ test('a card source missing from the dropdown is reported, not written', async (
   const result = await processTransactions([tx('x', '2026-10-15', 'UBER', 10)], value)
   expect(result.items).toEqual([])
   expect(result.problems).toEqual(['A fonte "C6" não existe no dropdown de Gastos 11/2026.'])
+})
+
+const typed = (row: number, description: string, value: number, category = 'Mercado', date = ''): Expense => ({ row, date, description, source: 'C6', category, value })
+const settled = (extra: Partial<ResolvedTx> = {}): ResolvedTx => ({
+  id: 'old', date: '2026-10-10', description: 'LOJA X', refundedBy: null, tab: 'Gastos 11/2026', source: 'C6', amount: 50, merchantKey: 'loja', category: 'Lazer', state: 'imported', updatedAt: 1, ...extra
+})
+
+test('equal values: each purchase takes the row with its name and learns its category', async () => {
+  const sheet = { 'Gastos 11/2026': [typed(5, 'NUTRI BOM - AI GENERATED', 61.8, 'Restaurantes e Delivery', '10/10/2026'), typed(6, 'COBASI - AI GENERATED', 61.8, 'Mercado', '11/10/2026')] }
+  const result = await processTransactions([tx('a', '2026-10-10', 'COBASI', 61.8), tx('b', '2026-10-11', 'NUTRI BOM', 61.8)], deps(sheet).value)
+  expect(result.items).toEqual([])
+  expect(result.inSheet).toMatchObject([{ id: 'a', row: 6, category: 'Mercado' }, { id: 'b', row: 5, category: 'Restaurantes e Delivery' }])
+})
+
+test('two equal purchases need two rows', async () => {
+  const sheet = { 'Gastos 11/2026': [typed(5, 'UBER', 23.1, 'Transporte', '10/10/2026')] }
+  const result = await processTransactions([tx('a', '2026-10-10', 'UBER', 23.1), tx('b', '2026-10-10', 'UBER', 23.1)], deps(sheet).value)
+  expect(result.inSheet.map((e) => e.id)).toEqual(['a'])
+  expect(result.items.map((e) => e.id)).toEqual(['b'])
+})
+
+test('a refund and a purchase that never reached the sheet cancel out', async () => {
+  const batch = [tx('fee', '2026-10-10', 'Tarifa Anuidade', 98), tx('other', '2026-10-11', 'LOJA Y', 98), tx('back', '2026-10-12', 'Estorno Tarifa Anuidade', -98)]
+  const result = await processTransactions(batch, deps({ 'Gastos 11/2026': [] }).value)
+  expect(result.cancelled).toMatchObject([{ refundId: 'back', purchaseId: 'fee' }])
+  expect(result.items.map((e) => e.id)).toEqual(['other'])
+
+  // The user had already refused the purchase.
+  const refused = await processTransactions([tx('back', '2026-10-12', 'Refund', -50)], deps({ 'Gastos 11/2026': [] }, { resolved: [settled({ state: 'ignored' })] }).value)
+  expect(refused).toMatchObject({ items: [], refunded: [], cancelled: [{ purchaseId: 'old' }] })
+})
+
+test('a refund of a purchase in the sheet asks for its row, once', async () => {
+  const sheet = { 'Gastos 11/2026': [typed(5, 'LOJA X', 50)] }
+  const refunds = [tx('r1', '2026-10-12', 'Refund', -50), tx('r2', '2026-10-13', 'Refund', -50)]
+  const result = await processTransactions(refunds, deps(sheet, { resolved: [settled()] }).value)
+  expect(result.refunded).toMatchObject([{ refund: { id: 'r1' }, purchase: { id: 'old', tab: 'Gastos 11/2026' } }])
+  expect(result.items).toMatchObject([{ id: 'r2', value: -50 }])
+
+  const again = await processTransactions([refunds[0]], deps(sheet, { resolved: [settled({ refundedBy: 'x' })] }).value)
+  expect(again.refunded).toEqual([])
+})
+
+test('a refund matching nothing, or a purchase of another bill, is a negative line', async () => {
+  const sheet = { 'Gastos 11/2026': [typed(5, 'reembolso loja', -20)] }
+  const batch = [tx('typed', '2026-10-12', 'Refund', -20), tx('late', '2026-10-12', 'Refund', -50), tx('part', '2026-10-12', 'Refund', -7)]
+  const result = await processTransactions(batch, deps(sheet, { resolved: [settled({ tab: 'Gastos 10/2026' })] }).value)
+  // Already typed as negative.
+  expect(result.inSheet.map((e) => e.id)).toEqual(['typed'])
+  expect(result.items).toMatchObject([
+    { id: 'late', value: -50, suggestion: 'Lazer' },
+    { id: 'part', value: -7, suggestion: null }
+  ])
 })

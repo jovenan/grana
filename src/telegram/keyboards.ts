@@ -36,9 +36,9 @@ export function parseApproval(data: string | undefined): { approved: boolean; to
 // Card import buttons: "bank:<action>:<token>[:<n>[:<n>]]". Items are referred to by
 // their position in the batch, never by the bank's id (callback_data is capped at
 // 64 bytes).
-export type BankAction = 'save' | 'review' | 'ignore' | 'sug' | 'cat' | 'page' | 'same' | 'force' | 'drop' | 'skip' | 'sync'
+export type BankAction = 'save' | 'review' | 'ignore' | 'sug' | 'cat' | 'page' | 'same' | 'force' | 'drop' | 'skip' | 'sync' | 'rm' | 'neg' | 'keep'
 
-const BANK_ACTIONS: BankAction[] = ['save', 'review', 'ignore', 'sug', 'cat', 'page', 'same', 'force', 'drop', 'skip', 'sync']
+const BANK_ACTIONS: BankAction[] = ['save', 'review', 'ignore', 'sug', 'cat', 'page', 'same', 'force', 'drop', 'skip', 'sync', 'rm', 'neg', 'keep']
 // Review buttons per page of categories (two per row).
 export const CATEGORIES_PER_PAGE = 8
 
@@ -98,6 +98,16 @@ export function bankReviewKeyboard(
     { text: '⏭️ Pular', callback_data: bankData('skip', token, order) }
   ])
   return { inline_keyboard: rows }
+}
+
+export function bankRemovalKeyboard(token: string, refund: boolean): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [{ text: '🗑️ Remover a linha', callback_data: bankData('rm', token) }],
+      ...(refund ? [[{ text: '➖ Lançar como negativo', callback_data: bankData('neg', token) }]] : []),
+      [{ text: 'Deixar como está', callback_data: bankData('keep', token) }]
+    ]
+  }
 }
 
 export function bankReconnectKeyboard(): InlineKeyboardMarkup {

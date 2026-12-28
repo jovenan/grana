@@ -36,6 +36,13 @@
       "when": 1798467212502,
       "tag": "0004_worthless_dreadnoughts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798468268053,
+      "tag": "0005_tan_pestilence",
+      "breakpoints": true
     }
   ]
 }

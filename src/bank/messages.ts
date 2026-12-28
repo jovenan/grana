@@ -1,22 +1,25 @@
 import { escapeHtml as html } from '../telegram/format'
-import type { BatchItem } from './process'
+import type { BatchItem, ProcessResult } from './process'
 import type { SheetNotice } from './reconcile'
+import type { RemovalQuestion } from './removal'
 
 const brl = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/ /g, ' ')
 const shortDate = (date: string) => date.slice(0, 5)
 
 function mark(item: BatchItem): string {
+  if (item.value < 0 && !item.duplicate) return `↩️ estorno${item.suggestion ? ` · ${html(item.suggestion)}` : ' · ❓'}`
   if (item.duplicate) return `⚠️ parece a linha ${item.duplicate.row}`
   if (item.suggestion) return `${item.suggestionKind === 'rule' ? '📌' : '🤖'} ${html(item.suggestion)}`
   return '❓'
 }
 
 // The batch preview: one line per purchase, grouped by tab.
-export function batchPreview(items: BatchItem[], inSheet: number): string {
+export function batchPreview(items: BatchItem[], inSheet: number, cancelled: ProcessResult['cancelled'] = []): string {
   const sources = [...new Set(items.map((item) => item.source))].join(', ')
   const total = items.reduce((sum, item) => sum + item.value, 0)
   const lines = [`🏦 <b>Cartão ${html(sources)} — ${items.length + inSheet} transações novas</b>`]
   if (inSheet > 0) lines.push(`${inSheet} já ${inSheet === 1 ? 'estava' : 'estavam'} na planilha.`)
+  if (cancelled.length > 0) lines.push(`↩️ Estornadas, não entram: ${cancelled.map((c) => `${isoShort(c.date)} ${html(c.description)} (${brl(c.amount)})`).join(', ')}.`)
   lines.push('', `Para lançar (${items.length} · ${brl(total)}):`)
 
   let number = 0
@@ -58,6 +61,21 @@ function noticeLine(notice: SheetNotice): string {
     case 'missing':
       return `${purchase} · ${brl(notice.amount)}: sumiu do cartão, talvez cancelada ou alterada (${html(notice.tab)})`
   }
+}
+
+export function removalText({ tab, row, refund }: RemovalQuestion): string {
+  const what = refund
+    ? `↩️ <b>Estorno no cartão, senhor</b>\n${isoShort(refund.date)} · ${html(refund.description)}`
+    : '🏦 <b>Uma compra lançada sumiu do cartão, senhor</b>\nPode ter sido cancelada.'
+  const line = `${html(tab)}, linha ${row.row}: ${html(row.date || 'sem data')} · ${html(row.description)} · ${html(row.category)} · <b>${row.value === null ? '' : brl(row.value)}</b>`
+  return `${what}\n\n${line}\n\nPosso remover essa linha?`
+}
+
+export const REMOVAL_STATUS = {
+  removed: '🗑️ <b>Linha removida</b>',
+  negative: '➖ <b>Estorno lançado como negativo</b>',
+  kept: '👌 <b>Mantida como está</b>',
+  changed: '⚠️ A linha mudou ou não existe mais. Não mexi em nada.'
 }
 
 export const BANK_MESSAGES = {

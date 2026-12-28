@@ -6,10 +6,13 @@ import { BUDGET_MODEL } from './agent/config'
 import type { Usage } from './agent/types'
 import { categorize } from './bank/categorize'
 import { parseCards, type CardConfig } from './bank/config'
-import { importable } from './bank/filter'
-import { batchPreview, BANK_MESSAGES, reviewText } from './bank/messages'
+import { importable, signed } from './bank/filter'
+import { batchPreview, BANK_MESSAGES, REMOVAL_STATUS, removalText, reviewText } from './bank/messages'
 import { processTransactions } from './bank/process'
+import { parseIsoDay } from './bank/bill'
+import { rowOf } from './bank/match'
 import { reconcile, type SheetNotice } from './bank/reconcile'
+import { currentRow, type RemovalQuestion } from './bank/removal'
 import { FakeBankSource, isoDate, type BankAccount, type BankSource, type FakeTransaction } from './bank/source'
 import type { BankTransactionStore, ReviewItem } from './db/stores/bank-transactions'
 import type { JobStore } from './db/stores/jobs'
@@ -20,8 +23,8 @@ import { PluggyClient } from './pluggy/client'
 import { PluggySource } from './pluggy/source'
 import type { Spreadsheet } from './sheets/expenses'
 import { splitMessage } from './telegram/format'
-import { bankPreviewKeyboard, bankReconnectKeyboard, bankReviewKeyboard, type parseBankCallback } from './telegram/keyboards'
-import { writeExpenses, type ExpenseGroup } from './tools/sheets/expense-plan'
+import { bankPreviewKeyboard, bankReconnectKeyboard, bankRemovalKeyboard, bankReviewKeyboard, type parseBankCallback } from './telegram/keyboards'
+import { clearExpense, writeExpenses, type ExpenseGroup } from './tools/sheets/expense-plan'
 import { canonicalOption } from './tools/sheets/shared'
 import { messageTimestamp } from './utils/dates'
 import type { Env } from './types'
@@ -34,6 +37,8 @@ const SYNC_WINDOW_DAYS = 45
 const PREVIEW_CHUNK = 3800
 // Development: the fixture's card, when PLUGGY_ACCOUNTS is not set.
 const FAKE_CARDS: CardConfig[] = [{ accountId: 'fake-c6', source: 'C6', dueDay: 5, closingDaysBeforeDue: 7 }]
+
+const newToken = () => crypto.randomUUID().replace(/-/g, '').slice(0, 10)
 
 // The open batch: one at a time, kept in settings.
 interface OpenBatch {
@@ -158,7 +163,7 @@ export class BankImport {
     if (issues && issues !== notices.issues) await this.send(BANK_MESSAGES.issues(snapshot.issues), bankReconnectKeyboard())
     this.setNotices({ ...this.notices(), issues })
 
-    const purchases = snapshot.transactions.filter((tx) => importable(tx, this.cards))
+    const purchases = snapshot.transactions.filter((tx) => importable(tx, this.cards)).map(signed)
     const changes = reconcile(this.deps.transactions.stored(), purchases, since, (month) => this.deps.spreadsheet.monthTabTitle(month))
     const added = this.deps.transactions.apply(changes)
     await this.reportSheetNotices(changes.notices)
@@ -175,8 +180,74 @@ export class BankImport {
     const told = new Set(this.notices().missing ?? [])
     const fresh = all.filter((notice) => notice.kind !== 'missing' || !told.has(notice.id))
     this.setNotices({ ...this.notices(), missing: all.filter((notice) => notice.kind === 'missing').map((notice) => notice.id) })
-    if (fresh.length === 0) return
-    for (const chunk of splitMessage(BANK_MESSAGES.sheetNotices(fresh), PREVIEW_CHUNK)) await this.send(chunk)
+
+    const toTell: SheetNotice[] = []
+    for (const notice of fresh) {
+      const asked = notice.kind === 'missing' && (await this.askRemoval({ purchaseId: notice.id, tab: notice.tab, date: notice.date, description: notice.description, amount: notice.amount }))
+      if (!asked) toTell.push(notice)
+    }
+    if (toTell.length === 0) return
+    for (const chunk of splitMessage(BANK_MESSAGES.sheetNotices(toTell), PREVIEW_CHUNK)) await this.send(chunk)
+  }
+
+  // Asks whether to remove the row of a purchase that was refunded or vanished.
+  // False when the row can't be found (edited, removed or hidden tab).
+  private async askRemoval(purchase: { purchaseId: string; tab: string; date: string; description: string; amount: number }, refund?: RemovalQuestion['refund']): Promise<boolean> {
+    const { spreadsheet, transactions } = this.deps
+    const date = parseIsoDay(purchase.date)
+    const source = transactions.resolved().find((tx) => tx.id === purchase.purchaseId)?.source
+    if (!date || !source || !(await spreadsheet.hasTab(purchase.tab))) return false
+    const row = rowOf({ source, value: purchase.amount, date, description: purchase.description }, await spreadsheet.expensesIn(purchase.tab), new Set())
+    if (!row) return false
+
+    const question: RemovalQuestion = { token: newToken(), purchaseId: purchase.purchaseId, tab: purchase.tab, row, ...(refund ? { refund } : {}) }
+    this.saveRemovals([...this.removals(), question])
+    await this.send(removalText(question), bankRemovalKeyboard(question.token, refund !== undefined))
+    return true
+  }
+
+  private async answerRemoval(query: CallbackQuery, action: 'rm' | 'neg' | 'keep', token: string): Promise<void> {
+    const { api, spreadsheet, transactions, writes } = this.deps
+    const messageId = query.message?.message_id
+    const question = this.removals().find((q) => q.token === token)
+    await api.answerCallbackQuery(query.id, question ? undefined : { text: BANK_MESSAGES.expired }).catch(() => {})
+    if (!question) return
+
+    const { tab, row, refund, purchaseId } = question
+    let status = REMOVAL_STATUS.kept
+    try {
+      if (action === 'rm') {
+        const current = currentRow(question, await spreadsheet.expensesIn(tab))
+        status = current ? REMOVAL_STATUS.removed : REMOVAL_STATUS.changed
+        if (current) {
+          writes.add(`remoção de ${row.description}`, await clearExpense(spreadsheet, tab, current.row))
+          if (refund) transactions.setState([purchaseId], 'ignored')
+          else transactions.forget(purchaseId)
+        }
+      } else if (action === 'neg' && refund && row.value !== null) {
+        const [year, month, day] = refund.date.split('-')
+        const expense = { date: `${day}/${month}/${year}`, description: refund.description, source: row.source, category: row.category, value: -row.value }
+        const { description, undo } = await writeExpenses(spreadsheet, [{ tab, expenses: [expense] }])
+        writes.add(description, undo)
+        transactions.markImported([{ id: refund.id, category: row.category }])
+        status = REMOVAL_STATUS.negative
+      }
+    } catch (error) {
+      // The question stays open, to try again.
+      console.error('Card import removal failed', error)
+      await this.send(BANK_MESSAGES.failed(error instanceof Error ? error.message : String(error)))
+      return
+    }
+    this.saveRemovals(this.removals().filter((q) => q.token !== token))
+    if (messageId) await this.edit(messageId, `${removalText(question)}\n\n${status}`)
+  }
+
+  private removals(): RemovalQuestion[] {
+    return JSON.parse(this.deps.settings.get('bank_removals') || '[]') as RemovalQuestion[]
+  }
+
+  private saveRemovals(questions: RemovalQuestion[]): void {
+    this.deps.settings.set('bank_removals', JSON.stringify(questions))
   }
 
   async process(): Promise<void> {
@@ -215,6 +286,10 @@ export class BankImport {
     })
 
     transactions.markInSheet(result.inSheet)
+    const pair = ({ id: purchaseId, tab, source }: { id: string; tab: string; source: string }, refundId: string) => ({ refundId, purchaseId, tab, source })
+    transactions.markRefunded(result.cancelled, false)
+    transactions.markRefunded(result.refunded.map(({ refund, purchase }) => pair(purchase, refund.id)), true)
+    for (const { refund, purchase } of result.refunded) await this.askRemoval({ ...purchase, purchaseId: purchase.id }, refund)
     const notices = this.notices()
     const notified = new Set(notices.waiting ?? [])
     for (const [tab, ids] of result.waiting) {
@@ -228,7 +303,7 @@ export class BankImport {
 
     if (result.items.length === 0) {
       // Waiting tabs and problems were already reported above.
-      const told = result.waiting.size > 0 || result.problems.length > 0
+      const told = result.waiting.size > 0 || result.problems.length > 0 || result.refunded.length > 0
       if (result.inSheet.length) await this.reportManual(BANK_MESSAGES.allInSheet(result.inSheet.length))
       else if (!told) await this.reportManual(BANK_MESSAGES.nothingNew)
       this.setNotices({ ...this.notices(), manual: false })
@@ -238,7 +313,7 @@ export class BankImport {
     transactions.startReview(result.items)
     const suggested = result.items.filter((item) => item.suggestion && !item.duplicate).length
     const batch: OpenBatch = {
-      token: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
+      token: newToken(),
       messageId: null,
       previewTail: '',
       reviewMessageId: null,
@@ -247,7 +322,7 @@ export class BankImport {
       stats: { imported: 0, inSheet: 0, dropped: 0, skipped: 0 }
     }
 
-    const chunks = splitMessage(batchPreview(result.items, result.inSheet.length), PREVIEW_CHUNK)
+    const chunks = splitMessage(batchPreview(result.items, result.inSheet.length, result.cancelled), PREVIEW_CHUNK)
     for (const [i, chunk] of chunks.entries()) {
       const last = i === chunks.length - 1
       const id = await this.send(chunk, last ? bankPreviewKeyboard(batch.token, suggested, result.items.length) : undefined)
@@ -271,6 +346,11 @@ export class BankImport {
       await api.answerCallbackQuery(query.id).catch(() => {})
       if (chatId !== undefined && messageId) await api.editMessageReplyMarkup(chatId, messageId).catch(() => {})
       await this.send(this.requestSync())
+      return
+    }
+
+    if (parsed.action === 'rm' || parsed.action === 'neg' || parsed.action === 'keep') {
+      await this.answerRemoval(query, parsed.action, parsed.token)
       return
     }
 

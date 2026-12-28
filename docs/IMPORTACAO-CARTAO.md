@@ -9,13 +9,13 @@ Status: **implementado** (todas as fases). Falta ligar em produção: secrets do
 | Tema | Decisão |
 |---|---|
 | Tabelas | Só `bank_transactions`. O lote aberto fica em `settings` (`bank_batch`); as sugestões vêm das próprias transações (categoria da última compra no mesmo estabelecimento) e das linhas da planilha que o match já leu. `bank_batches` e `merchant_rules` não existem |
-| Sufixo | Mantido `- AI GENERATED`. As linhas gravadas pelo import entram no match como as outras, e a contagem por assinatura inclui as transações já importadas |
+| Sufixo | Mantido `- AI GENERATED`. As linhas gravadas pelo import entram no match como as outras; cada transação já importada ocupa a sua |
 | Cartão pelo chat | O `add_expense` aplica a regra da fatura quando a fonte é um cartão de `PLUGGY_ACCOUNTS` (parcelas seguem a partir do mês da fatura) |
 | Rotas do Pluggy | `POST /auth`, `GET /items/{id}`, `GET /accounts?itemId=`, `GET /bills?accountId=` e `GET /v2/transactions` (cursor). O `GET /transactions` antigo está descontinuado |
 | `PENDING` | No cartão, compra da fatura **aberta** vem como `PENDING` e só vira `POSTED` quando a fatura fecha. As duas são importadas, então a compra nova é proposta no sync seguinte. Enquanto `PENDING`, a aba vem da regra de fechamento; na confirmação, `reconcile.ts` confere id, valor e fatura (ver [Confirmação das pendentes](#confirmação-das-pendentes)) |
 | Lote aberto | Uma prévia nova substitui a anterior (a antiga perde os botões e os itens voltam a ser propostos), mas só quando há novidade: transação nova ou aba que passou a existir |
 | Pular | O item volta a `new` e reaparece no próximo lote com novidades (não gera lote sozinho) |
-| Match certo | Mesma fonte e valor, e **todas** as linhas candidatas com data próxima (±3 dias ou sem data), com alguma ainda não reivindicada. Duas compras iguais no mesmo dia casam com duas linhas iguais |
+| Match certo | Mesma fonte e valor, data próxima (±3 dias ou sem data) e o mesmo nome; sem o nome, só quando **todas** as linhas livres têm data próxima |
 | Aprendizado | Além do que é gravado, uma compra que casa com uma linha digitada à mão aprende a categoria daquela linha |
 | Avisos | Conexão com problema, aba faltando e fonte fora do dropdown são avisados uma vez (`settings.bank_notices`) |
 
@@ -53,7 +53,8 @@ Status: **implementado** (todas as fases). Falta ligar em produção: secrets do
 ```
 transações da conta de crédito
   │  mantém: compras (débito no cartão), PENDING ou POSTED
-  │  descarta: pagamento de fatura, estorno
+  │  mantém também: estornos (valor negativo, ver "Estornos e compras que somem")
+  │  descarta: pagamento de fatura
   │  descarta: ids já registrados em bank_transactions
   ▼
 1. Já está na planilha? ──── sim ────► state = in_sheet (não escreve nada)
@@ -200,13 +201,13 @@ Descrição não serve como critério principal: o usuário escreve "Netflix", o
 | Mesma fonte de saída (o cartão) | obrigatório |
 | Mesmo valor, até o centavo | obrigatório |
 | Data da compra a até ±3 dias, ou linha sem data | reforça |
-| Descrição parecida | reforça, não é exigida |
+| Mesmo estabelecimento no nome | com data próxima, decide sozinho; não é exigido |
 
 - **Um candidato, tudo batendo** → já está na planilha.
 - **Valor igual, mas vários candidatos ou data longe** → pergunta na revisão.
 - **Nenhum candidato** → segue o pipeline.
 
-Cada linha casa com no máximo uma transação. Duas compras de R$ 23,10 no Uber exigem duas linhas; a segunda transação não pode "reusar" a linha que a primeira já reivindicou. Como as linhas mudam de posição (inserções, exclusões), o controle é por contagem: para cada assinatura (aba, fonte, valor, data aproximada), linhas na planilha menos transações já marcadas `in_sheet` com essa assinatura.
+Cada linha casa com no máximo uma transação. Duas compras de R$ 23,10 no Uber exigem duas linhas. A cada processamento, as transações já resolvidas ocupam primeiro as suas linhas; depois as novas procuram pelo nome e, por fim, só por valor e data. Uma linha escrita pelo bot (`- AI GENERATED`) com outro nome vira pergunta.
 
 Linhas gravadas pelo próprio import ficam fora do match (identificadas pelo sufixo próprio, ver [Em aberto](#em-aberto)).
 
@@ -268,7 +269,20 @@ A cada sync, `reconcile.ts` compara o que o banco lista com o que já foi visto:
 |---|---|---|
 | Id novo, mesma compra (cartão, valor, descrição e data até ±3 dias, e o id antigo sumiu) | atualiza o id | atualiza o id, sem propor de novo |
 | Valor ou fatura | volta para a prévia com o dado novo | avisa uma vez; não altera a planilha |
-| Sumiu do banco | sai da lista | avisa uma vez |
+| Sumiu do banco | sai da lista | pergunta uma vez se pode remover a linha |
+
+### Estornos e compras que somem
+
+Muitos estornos chegam só como "Refund", então valem o valor e a data (compra anterior ao estorno); o nome desempata. Só casam compras da **mesma fatura**: estorno de fatura já paga é dinheiro de volta na atual.
+
+| Estorno | O que acontece |
+|---|---|
+| Já digitado como negativo na aba | só marca como visto |
+| De compra ainda não lançada (ou recusada) | nenhum dos dois é proposto; a prévia cita a compra |
+| De compra que está na planilha | pergunta: remover a linha, lançar como negativo ou deixar |
+| Não bate com nenhuma compra da fatura | entra na prévia como valor negativo |
+
+Remover limpa C–G da linha, só depois do botão, e entra no log de `writes` ("desfaz" funciona). Se a linha foi editada depois da pergunta, nada é apagado. As perguntas abertas ficam em `settings.bank_removals`.
 
 ### Interface da fonte
 
@@ -311,8 +325,9 @@ src/
     text.ts               normalização e data da planilha
     filter.ts             o que entra: crédito, compra
     reconcile.ts          confirmação das pendentes: id, valor, fatura, sumiço
+    removal.ts            pergunta sobre remover uma linha
     bill.ts               aba de destino: fatura do banco ou regra vencimento/fechamento
-    match.ts              "já está na planilha?" (assinaturas e contagem)
+    match.ts              "já está na planilha?" (nome, valor e data)
     rules.ts              chave normalizada do estabelecimento e sugestão pela última categoria conhecida
     categorize.ts         a inferência única do LLM
     process.ts            pipeline: match → sugestões (regras, LLM) → lote para a prévia
@@ -450,7 +465,7 @@ Um job `maintenance`, disparado pelo cron diário (o mesmo que depois dispara o 
 
 - **Dev**: `FakeBankSource` com fixtures sintéticas em `scripts/dev/fixtures/`. A escrita continua limitada às abas `TESTE ` (`SHEETS_SANDBOX_PREFIX`).
 - **Fixtures**: só dados inventados. Nenhuma resposta real do Pluggy vai para o repositório.
-- **`bun test`** para a lógica pura: filtro, match (incluindo a contagem por assinatura), normalização da chave do estabelecimento, montagem do lote.
+- **`bun test`** para a lógica pura: filtro, match (nome, valor e data), estornos, normalização da chave do estabelecimento, montagem do lote.
 - **`dev:chat`**: `--cron` para disparar o sync e `--click bank:…` para os botões, como já funciona com os outros fluxos.
 
 ## Fases
@@ -475,7 +490,7 @@ Um job `maintenance`, disparado pelo cron diário (o mesmo que depois dispara o 
 | Vencimento em fim de semana ou feriado | O fechamento muda quando o vencimento é adiado para o dia útil seguinte? | Verificar com faturas reais; até lá, dias corridos |
 | Data no Pluggy | Resolvido na sonda: `date` é o horário da compra em UTC, convertido para o dia em São Paulo (nas parcelas 2+, é a data da cobrança) | — |
 | Fatura aberta | Importar também as `PENDING` da fatura aberta, para o lote sair antes do fechamento? | Resolvido: sim, com conferência na confirmação |
-| Estorno | Ignorar ou avisar ("estorno de R$ 80 da Loja X, apagar a linha?") | Ignorar na v1 |
+| Estorno | Ignorar ou avisar? | Resolvido: ver [Estornos e compras que somem](#estornos-e-compras-que-somem) |
 | `PENDING` → `POSTED` | O id da transação muda quando ela é confirmada? | A verificar quando a fatura fechar; o código trata os dois casos |
 | Lançamento direto | Itens com regra conhecida entram sem prévia, com um "Desfazer" na mensagem de resumo? | Fora por enquanto; reavaliar depois de ver as sugestões das regras acertando no uso real |
 | Lembrete de sábado | Com o cartão automático, o lembrete passa a cobrar só o que o banco não vê e os itens pendentes? | Ajustar depois da v1 |
@@ -525,7 +540,7 @@ src/
     filter.ts                   + o que entra: conta de crédito, compra  [0]
     reconcile.ts                + confirmação das pendentes  [5]
     bill.ts                     + aba de destino: fatura do banco ou regra vencimento/fechamento  [0]
-    match.ts                    + "já está na planilha?" (assinaturas e contagem)  [0]
+    match.ts                    + "já está na planilha?" (nome, valor e data)  [0]
     rules.ts                    + chave do estabelecimento e sugestão pela última categoria conhecida  [0]
     categorize.ts               + a inferência única do LLM para os desconhecidos  [0]
     process.ts                  + pipeline: filtro → aba → match → sugestões → lote  [0]

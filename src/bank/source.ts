@@ -6,7 +6,7 @@ export interface BankTransaction {
   // Purchase date, yyyy-mm-dd.
   date: string
   description: string
-  // Always positive; `kind` says what it is.
+  // Positive from the provider; `kind` says what it is (see `signed` in filter.ts).
   amount: number
   status: 'pending' | 'posted'
   kind: 'purchase' | 'bill_payment' | 'refund'

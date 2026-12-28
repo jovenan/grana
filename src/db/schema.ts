@@ -61,7 +61,7 @@ export const usage = sqliteTable('usage', {
 
 export const settings = sqliteTable('settings', {
   key: text('key', {
-    enum: ['budget_usd', 'model', 'chat_id', 'user_name', 'bank_last_sync', 'bank_batch', 'bank_accounts', 'bank_notices']
+    enum: ['budget_usd', 'model', 'chat_id', 'user_name', 'bank_last_sync', 'bank_batch', 'bank_accounts', 'bank_notices', 'bank_removals']
   }).primaryKey(),
   value: text('value').notNull()
 })
@@ -137,6 +137,8 @@ export const bankTransactions = sqliteTable(
     suggestionKind: text('suggestion_kind', { enum: ['rule', 'llm'] }),
     duplicate: text('duplicate', { mode: 'json' }).$type<{ row: number; description: string; date: string; value: number | null }>(),
     closingDay: integer('closing_day', { mode: 'boolean' }).notNull().default(false),
+    // Purchase: the refund that cancelled it, so it is not refunded twice.
+    refundedBy: text('refunded_by'),
     // Position in the open batch (the review buttons refer to it).
     batchOrder: integer('batch_order'),
     createdAt: integer('created_at').notNull(),

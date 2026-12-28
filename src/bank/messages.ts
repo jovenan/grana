@@ -1,5 +1,6 @@
 import { escapeHtml as html } from '../telegram/format'
 import type { BatchItem } from './process'
+import type { SheetNotice } from './reconcile'
 
 const brl = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(/ /g, ' ')
 const shortDate = (date: string) => date.slice(0, 5)
@@ -45,7 +46,23 @@ export function reviewText(item: BatchItem, position: number, total: number): st
   return lines.join('\n')
 }
 
+const isoShort = (date: string) => date.slice(5, 10).split('-').reverse().join('/')
+
+function noticeLine(notice: SheetNotice): string {
+  const purchase = `${isoShort(notice.date)} · ${html(notice.description)}`
+  switch (notice.kind) {
+    case 'amount':
+      return `${purchase}: o valor passou de ${brl(notice.from)} para <b>${brl(notice.to)}</b> (${html(notice.tab)})`
+    case 'tab':
+      return `${purchase} · ${brl(notice.amount)}: está em ${html(notice.from)}, mas a fatura é a de <b>${html(notice.to)}</b>`
+    case 'missing':
+      return `${purchase} · ${brl(notice.amount)}: sumiu do cartão, talvez cancelada ou alterada (${html(notice.tab)})`
+  }
+}
+
 export const BANK_MESSAGES = {
+  sheetNotices: (notices: SheetNotice[]) =>
+    `🏦 <b>Senhor, confira na planilha</b>\nO banco mudou compras que já estavam lançadas. Não alterei nada:\n${notices.map((n) => `• ${noticeLine(n)}`).join('\n')}`,
   saved: (count: number) => `✅ <b>Gravados ${count}</b>`,
   ignored: '🗑️ <b>Lote ignorado</b>',
   replaced: '🔄 <b>Substituída pela prévia nova</b>',

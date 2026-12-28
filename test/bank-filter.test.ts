@@ -15,9 +15,9 @@ const tx = (extra: Partial<BankTransaction>): BankTransaction => ({
   ...extra
 })
 
-test('only confirmed purchases on configured cards are imported', () => {
+test('only purchases on configured cards are imported, confirmed or not', () => {
   expect(importable(tx({}), cards)).toBe(true)
-  expect(importable(tx({ status: 'pending' }), cards)).toBe(false)
+  expect(importable(tx({ status: 'pending' }), cards)).toBe(true)
   expect(importable(tx({ kind: 'bill_payment' }), cards)).toBe(false)
   expect(importable(tx({ kind: 'refund' }), cards)).toBe(false)
   expect(importable(tx({ accountId: 'other' }), cards)).toBe(false)

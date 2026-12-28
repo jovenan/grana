@@ -9,6 +9,7 @@ import { parseCards, type CardConfig } from './bank/config'
 import { importable } from './bank/filter'
 import { batchPreview, BANK_MESSAGES, reviewText } from './bank/messages'
 import { processTransactions } from './bank/process'
+import { reconcile, type SheetNotice } from './bank/reconcile'
 import { FakeBankSource, isoDate, type BankAccount, type BankSource, type FakeTransaction } from './bank/source'
 import type { BankTransactionStore, ReviewItem } from './db/stores/bank-transactions'
 import type { JobStore } from './db/stores/jobs'
@@ -28,7 +29,7 @@ import type { Env } from './types'
 const DAY_MS = 86_400_000
 // How far back each sync reads, counted from the previous one (or from now, on the
 // first). Card purchases stay PENDING until the bill closes, so this must cover a
-// whole billing cycle; the id dedupe drops repeats.
+// whole billing cycle to see each one confirmed (reconcile.ts).
 const SYNC_WINDOW_DAYS = 45
 const PREVIEW_CHUNK = 3800
 // Development: the fixture's card, when PLUGGY_ACCOUNTS is not set.
@@ -52,6 +53,8 @@ interface Notices {
   issues?: string
   waiting?: string[]
   problems?: string
+  // Purchases in the sheet that the bank no longer lists.
+  missing?: string[]
 }
 
 export interface BankImportDeps {
@@ -155,12 +158,25 @@ export class BankImport {
     if (issues && issues !== notices.issues) await this.send(BANK_MESSAGES.issues(snapshot.issues), bankReconnectKeyboard())
     this.setNotices({ ...this.notices(), issues })
 
-    const added = this.deps.transactions.addNew(snapshot.transactions.filter((tx) => importable(tx, this.cards)))
+    const purchases = snapshot.transactions.filter((tx) => importable(tx, this.cards))
+    const changes = reconcile(this.deps.transactions.stored(), purchases, since, (month) => this.deps.spreadsheet.monthTabTitle(month))
+    const added = this.deps.transactions.apply(changes)
+    await this.reportSheetNotices(changes.notices)
     if (added > 0 || this.deps.transactions.waitingTabs().length > 0) {
       if (!this.deps.jobs.hasPending('bank_process')) this.deps.jobs.add('bank_process')
     } else {
       await this.reportManual(BANK_MESSAGES.nothingNew)
     }
+  }
+
+  // Purchases already in the sheet that the bank changed. Value and bill changes come
+  // once; a missing one is listed on every sync, so remember what was told.
+  private async reportSheetNotices(all: SheetNotice[]): Promise<void> {
+    const told = new Set(this.notices().missing ?? [])
+    const fresh = all.filter((notice) => notice.kind !== 'missing' || !told.has(notice.id))
+    this.setNotices({ ...this.notices(), missing: all.filter((notice) => notice.kind === 'missing').map((notice) => notice.id) })
+    if (fresh.length === 0) return
+    for (const chunk of splitMessage(BANK_MESSAGES.sheetNotices(fresh), PREVIEW_CHUNK)) await this.send(chunk)
   }
 
   async process(): Promise<void> {

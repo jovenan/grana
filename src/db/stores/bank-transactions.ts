@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { Db } from '..'
 import { describe, type BatchItem, type PendingTx, type ResolvedTx } from '../../bank/process'
+import type { Reconciliation, StoredTx } from '../../bank/reconcile'
 import type { BankTransaction } from '../../bank/source'
 import { bankTransactions } from '../schema'
 
@@ -11,6 +12,21 @@ type Row = typeof bankTransactions.$inferSelect
 export interface ReviewItem extends BatchItem {
   order: number
 }
+
+// Columns that come from the bank.
+const bankFields = (tx: BankTransaction) => ({
+  id: tx.id,
+  accountId: tx.accountId,
+  date: tx.date,
+  description: tx.description,
+  amount: tx.amount,
+  billDueDate: tx.billDueDate ?? null,
+  installmentNumber: tx.installment?.number ?? null,
+  totalInstallments: tx.installment?.total ?? null,
+  mcc: tx.mcc ?? null,
+  providerCategory: tx.providerCategory ?? null,
+  pending: tx.status === 'pending'
+})
 
 const toPending = (row: Row): PendingTx => ({
   id: row.id,
@@ -51,16 +67,7 @@ export class BankTransactionStore {
       const inserted = this.db
         .insert(bankTransactions)
         .values({
-          id: tx.id,
-          accountId: tx.accountId,
-          date: tx.date,
-          description: tx.description,
-          amount: tx.amount,
-          billDueDate: tx.billDueDate ?? null,
-          installmentNumber: tx.installment?.number ?? null,
-          totalInstallments: tx.installment?.total ?? null,
-          mcc: tx.mcc ?? null,
-          providerCategory: tx.providerCategory ?? null,
+          ...bankFields(tx),
           state: 'new',
           createdAt: now,
           updatedAt: now
@@ -71,6 +78,20 @@ export class BankTransactionStore {
       added += inserted.length
     }
     return added
+  }
+
+  // Everything known, to compare with what the bank says now.
+  stored(): StoredTx[] {
+    return this.db.select().from(bankTransactions).all()
+  }
+
+  // Applies a reconciliation; returns how many transactions need a new preview.
+  apply({ add, update, remove }: Reconciliation): number {
+    for (const { id, tx, repropose, tab } of update) {
+      this.update([id], { ...bankFields(tx), ...(tab ? { tab } : {}), ...(repropose ? { state: 'new' as const, batchOrder: null } : {}) })
+    }
+    if (remove.length > 0) this.db.delete(bankTransactions).where(inArray(bankTransactions.id, remove)).run()
+    return this.addNew(add) + update.filter((entry) => entry.repropose).length
   }
 
   byState(states: BankTxState[]): PendingTx[] {

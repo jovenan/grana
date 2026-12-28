@@ -124,6 +124,8 @@ export const bankTransactions = sqliteTable(
     totalInstallments: integer('total_installments'),
     mcc: text('mcc'),
     providerCategory: text('provider_category'),
+    // Not confirmed by the bank yet: the id, value and bill may still change.
+    pending: integer('pending', { mode: 'boolean' }).notNull().default(false),
     state: text('state', { enum: ['new', 'review', 'in_sheet', 'imported', 'ignored', 'waiting_tab'] }).notNull(),
     // Set once processed: target tab, sheet source and merchant key.
     tab: text('tab'),

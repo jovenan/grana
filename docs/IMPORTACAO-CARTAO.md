@@ -12,7 +12,7 @@ Status: **implementado** (todas as fases). Falta ligar em produção: secrets do
 | Sufixo | Mantido `- AI GENERATED`. As linhas gravadas pelo import entram no match como as outras, e a contagem por assinatura inclui as transações já importadas |
 | Cartão pelo chat | O `add_expense` aplica a regra da fatura quando a fonte é um cartão de `PLUGGY_ACCOUNTS` (parcelas seguem a partir do mês da fatura) |
 | Rotas do Pluggy | `POST /auth`, `GET /items/{id}`, `GET /accounts?itemId=`, `GET /bills?accountId=` e `GET /v2/transactions` (cursor). O `GET /transactions` antigo está descontinuado |
-| `PENDING` | No cartão, compra da fatura **aberta** vem como `PENDING` e só vira `POSTED` quando a fatura fecha. Como só `POSTED` é importado, o lote chega quando a fatura fecha, com a aba exata vinda da fatura (`/bills`) |
+| `PENDING` | No cartão, compra da fatura **aberta** vem como `PENDING` e só vira `POSTED` quando a fatura fecha. As duas são importadas, então a compra nova é proposta no sync seguinte. Enquanto `PENDING`, a aba vem da regra de fechamento; na confirmação, `reconcile.ts` confere id, valor e fatura (ver [Confirmação das pendentes](#confirmação-das-pendentes)) |
 | Lote aberto | Uma prévia nova substitui a anterior (a antiga perde os botões e os itens voltam a ser propostos), mas só quando há novidade: transação nova ou aba que passou a existir |
 | Pular | O item volta a `new` e reaparece no próximo lote com novidades (não gera lote sozinho) |
 | Match certo | Mesma fonte e valor, e **todas** as linhas candidatas com data próxima (±3 dias ou sem data), com alguma ainda não reivindicada. Duas compras iguais no mesmo dia casam com duas linhas iguais |
@@ -23,7 +23,7 @@ Status: **implementado** (todas as fases). Falta ligar em produção: secrets do
 
 | Entra | Fica de fora |
 |---|---|
-| Compras confirmadas na(s) conta(s) de cartão de crédito | Conta corrente, Pix, transferências, débito |
+| Compras, pendentes ou confirmadas, na(s) conta(s) de cartão de crédito | Conta corrente, Pix, transferências, débito |
 | Detecção do que já está na planilha | Renda automática |
 | Sugestão de categoria (regras ou LLM) | Conciliação de saldo e fatura prevista |
 | Prévia do lote com confirmação | Webhook do Pluggy |
@@ -52,8 +52,8 @@ Status: **implementado** (todas as fases). Falta ligar em produção: secrets do
 
 ```
 transações da conta de crédito
-  │  mantém: compras (débito no cartão) com status POSTED
-  │  descarta: pagamento de fatura, estorno, PENDING
+  │  mantém: compras (débito no cartão), PENDING ou POSTED
+  │  descarta: pagamento de fatura, estorno
   │  descarta: ids já registrados em bank_transactions
   ▼
 1. Já está na planilha? ──── sim ────► state = in_sheet (não escreve nada)
@@ -245,7 +245,7 @@ Cron diário ─► Worker.scheduled() ─► ChatDO.schedule('bank_fetch')
          alarm (uma unidade por invocação)│
                                           ▼
   [bank_fetch]   BankSource.transactions(desde o último sync − margem)
-                 filtra conta de crédito, POSTED, compras
+                 filtra conta de crédito, compras
                  grava novas em bank_transactions (dedup pelo id)
                  agenda bank_process
                                           ▼
@@ -259,6 +259,16 @@ Cron diário ─► Worker.scheduled() ─► ChatDO.schedule('bank_fetch')
 ```
 
 A janela do fetch volta 45 dias além do último sync (margem; no primeiro, 45 dias a partir de agora), para pegar transações que passaram de `PENDING` a `POSTED` depois: no cartão isso só acontece quando a fatura fecha, então a margem precisa cobrir um ciclo inteiro. O dedup pelo id evita repetição.
+
+### Confirmação das pendentes
+
+A cada sync, `reconcile.ts` compara o que o banco lista com o que já foi visto:
+
+| O que mudou | Ainda não gravada | Já na planilha |
+|---|---|---|
+| Id novo, mesma compra (cartão, valor, descrição e data até ±3 dias, e o id antigo sumiu) | atualiza o id | atualiza o id, sem propor de novo |
+| Valor ou fatura | volta para a prévia com o dado novo | avisa uma vez; não altera a planilha |
+| Sumiu do banco | sai da lista | avisa uma vez |
 
 ### Interface da fonte
 
@@ -299,7 +309,8 @@ src/
     source.ts             BankSource, BankTransaction, FakeBankSource
     config.ts             PLUGGY_ACCOUNTS → cartões (fonte, vencimento, fechamento)
     text.ts               normalização e data da planilha
-    filter.ts             o que entra: crédito, POSTED, compra
+    filter.ts             o que entra: crédito, compra
+    reconcile.ts          confirmação das pendentes: id, valor, fatura, sumiço
     bill.ts               aba de destino: fatura do banco ou regra vencimento/fechamento
     match.ts              "já está na planilha?" (assinaturas e contagem)
     rules.ts              chave normalizada do estabelecimento e sugestão pela última categoria conhecida
@@ -329,7 +340,7 @@ Secrets (`wrangler secret put`, e `.dev.vars` no dev). Nada disso vai para o git
 | `PLUGGY_ITEM_IDS` | ids das conexões, separados por vírgula (no Meu Pluggy, `GET /v2/items` responde 403) |
 | `PLUGGY_ACCOUNTS` | JSON por conta de crédito: fonte de saída do dropdown, dia do vencimento e dias entre fechamento e vencimento (ver [Configuração por cartão](#configuração-por-cartão)) |
 
-Cron: `0 11 * * *` (8h em São Paulo) dispara a limpeza e o `bank_fetch`. Produção passa a usar 4 dos 5 do plano free.
+Cron: `0 16 * * *` (13h em São Paulo, depois da atualização diária do Meu Pluggy, vista por volta das 12h20) dispara a limpeza e o `bank_fetch`. Produção passa a usar 4 dos 5 do plano free.
 
 No dev, `BANK_SOURCE = "fake"` (em `[env.dev.vars]`) usa `scripts/dev/fixtures/bank-transactions.json`, e sem `PLUGGY_ACCOUNTS` o cartão é `fake-c6` → fonte `C6`.
 
@@ -463,9 +474,9 @@ Um job `maintenance`, disparado pelo cron diário (o mesmo que depois dispara o 
 | Parcelas futuras | A documentação diz que parcelas futuras vêm como `PENDING` (não são importadas); falta ver na conexão real | Rodar `scripts/dev/pluggy-probe.ts` |
 | Vencimento em fim de semana ou feriado | O fechamento muda quando o vencimento é adiado para o dia útil seguinte? | Verificar com faturas reais; até lá, dias corridos |
 | Data no Pluggy | Resolvido na sonda: `date` é o horário da compra em UTC, convertido para o dia em São Paulo (nas parcelas 2+, é a data da cobrança) | — |
-| Fatura aberta | Importar também as `PENDING` da fatura aberta, para o lote sair antes do fechamento? | Não na v1: o valor pode mudar e o id pode trocar ao confirmar |
+| Fatura aberta | Importar também as `PENDING` da fatura aberta, para o lote sair antes do fechamento? | Resolvido: sim, com conferência na confirmação |
 | Estorno | Ignorar ou avisar ("estorno de R$ 80 da Loja X, apagar a linha?") | Ignorar na v1 |
-| `PENDING` → `POSTED` | O id da transação muda quando ela é confirmada? | Verificar na sonda; se mudar, o dedup precisa de outra chave |
+| `PENDING` → `POSTED` | O id da transação muda quando ela é confirmada? | A verificar quando a fatura fechar; o código trata os dois casos |
 | Lançamento direto | Itens com regra conhecida entram sem prévia, com um "Desfazer" na mensagem de resumo? | Fora por enquanto; reavaliar depois de ver as sugestões das regras acertando no uso real |
 | Lembrete de sábado | Com o cartão automático, o lembrete passa a cobrar só o que o banco não vê e os itens pendentes? | Ajustar depois da v1 |
 | Regras | Gerenciar o de-para pelo chat (`/regras` para listar e remover) | Opcional, depois da v1 |
@@ -511,7 +522,8 @@ src/
     source.ts                   + BankSource, BankTransaction, FakeBankSource  [0]
     config.ts                   + PLUGGY_ACCOUNTS → cartões  [0]
     text.ts                     + normalização e data da planilha  [0]
-    filter.ts                   + o que entra: conta de crédito, POSTED, compra  [0]
+    filter.ts                   + o que entra: conta de crédito, compra  [0]
+    reconcile.ts                + confirmação das pendentes  [5]
     bill.ts                     + aba de destino: fatura do banco ou regra vencimento/fechamento  [0]
     match.ts                    + "já está na planilha?" (assinaturas e contagem)  [0]
     rules.ts                    + chave do estabelecimento e sugestão pela última categoria conhecida  [0]

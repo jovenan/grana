@@ -69,7 +69,7 @@ No env `dev`, `BANK_SOURCE = "fake"` troca o Pluggy por `scripts/dev/fixtures/ba
 bun run dev:chat "/sync"                         # busca e manda a prévia do lote
 bun run dev:chat --click bank:save:<token>       # botões do lote e da revisão (callback_data impresso)
 bun run dev:chat "/banco"                        # situação da importação
-bun run dev:chat --cron "0 11 * * *"             # limpeza + sync, como o cron diário
+bun run dev:chat --cron "0 16 * * *"             # limpeza + sync, como o cron diário
 ```
 
 As compras vão para a aba do mês da fatura, então as abas `TESTE` do mês seguinte precisam existir (`dev:sheets:setup`). Para recomeçar do zero, use `--new-chat` (outro Durable Object) ou apague `.wrangler/state/v3/do/`.

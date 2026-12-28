@@ -50,9 +50,9 @@ O bot deixa de ser um extrator com fluxo fixo e passa a ser um agente com quem s
 | Sábado 10h | Lembrete para lançar os gastos da semana |
 | Domingo 19h | Resumo semanal por categoria, comparado à semana anterior |
 | Dia 1º, 9h | Fechamento do mês anterior + lembrete de criar a aba nova, se não existir |
-| Todo dia, 8h | Limpeza do banco e importação do cartão (`bank_fetch`) |
+| Todo dia, 13h | Limpeza do banco e importação do cartão (`bank_fetch`) |
 
-Cron em UTC (São Paulo = UTC−3): `0 13 * * sat`, `0 22 * * sun`, `0 12 1 * *`, `0 11 * * *`. No Cloudflare, 1 = domingo e 7 = sábado; por isso os nomes dos dias. O plano free permite 5 crons por conta.
+Cron em UTC (São Paulo = UTC−3): `0 13 * * sat`, `0 22 * * sun`, `0 12 1 * *`, `0 16 * * *`. No Cloudflare, 1 = domingo e 7 = sábado; por isso os nomes dos dias. O plano free permite 5 crons por conta.
 
 O resumo semanal depende da data na coluna C. Lançamentos manuais sem data ficam de fora; o resumo informa quantos foram ignorados. Como compras de cartão ficam na aba do mês da fatura, o resumo lê também a aba do mês seguinte.
 
@@ -177,7 +177,7 @@ Anexos:
 
 ### Limpeza diária
 
-O job `maintenance` (cron das 8h) apaga o que não é mais usado:
+O job `maintenance` (cron das 13h) apaga o que não é mais usado:
 
 | O quê | Regra |
 |---|---|

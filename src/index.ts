@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { Update } from 'grammy/types'
 import { CRON_JOBS } from './proactive'
 import type { Env } from './types'
+import { sameSecret } from './utils/secrets'
 
 export { ChatDO } from './chat-do'
 
@@ -20,7 +21,7 @@ app.post('/webhook', async (c) => {
     console.error('TELEGRAM_WEBHOOK_SECRET is not set; refusing webhook updates')
     return c.json({ error: 'Unauthorized' }, 401)
   }
-  if (secretToken !== env.TELEGRAM_WEBHOOK_SECRET) {
+  if (!(await sameSecret(secretToken, env.TELEGRAM_WEBHOOK_SECRET))) {
     return c.json({ error: 'Unauthorized' }, 401)
   }
 
@@ -45,7 +46,7 @@ app.post('/webhook', async (c) => {
 // Exists only when the DEBUG_TOKEN secret is set (never in production).
 app.get('/debug/messages', async (c) => {
   const env = c.env
-  if (!env.DEBUG_TOKEN || c.req.header('Authorization') !== `Bearer ${env.DEBUG_TOKEN}`) {
+  if (!env.DEBUG_TOKEN || !(await sameSecret(c.req.header('Authorization'), `Bearer ${env.DEBUG_TOKEN}`))) {
     return c.json({ error: 'Not found' }, 404)
   }
   const limit = Math.min(Number(c.req.query('limit') ?? 60), 300)

@@ -291,7 +291,10 @@ export class ChatDO extends DurableObject<Env> {
   }
 
   private toolContext(): ToolContext {
-    return { spreadsheet: this.spreadsheet, cards: this.bank.cards, discarded: this.bank.discarded, memories: this.memories, files: this.files, writes: this.writes, now: new Date() }
+    return {
+      spreadsheet: this.spreadsheet, cards: this.bank.cards, discarded: this.bank.discarded, memories: this.memories, files: this.files, writes: this.writes, now: new Date(),
+      notify: async (html) => void (await this.messenger.send(html).catch((error) => console.error('Notice failed', error)))
+    }
   }
 
   // ── Jobs ─────────────────────────────────────────────────────────────────────

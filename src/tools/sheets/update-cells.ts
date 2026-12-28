@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { EXPENSE_FIRST_ROW, INCOME_ROWS } from '../../sheets/expenses'
 import { columnIndex, columnLetter, parseCell, rangeFrom } from '../../sheets/a1'
+import { literalCell } from '../../sheets/literal'
 import { snapshot } from '../../sheets/undo'
 import { defineWriteTool, ToolError } from '../registry'
 import { assertCleanValues, assertUnchanged, canonicalOption, html, optionsLoader } from './shared'
@@ -16,7 +17,7 @@ const MAX_CELLS = 50
 export const updateCells = defineWriteTool({
   name: 'update_cells',
   description:
-    'Altera células existentes de uma aba mensal a partir de uma célula inicial (ex: corrigir categoria de um gasto: start_cell "F12", values [["Lazer"]]). Não use para lançar gastos novos (use add_expense). Só é permitido mexer na tabela (C–G) e nos lançamentos de renda (A2:B5, apenas se o usuário pedir). Valores em formato brasileiro ("45,90", "15/10/2026"). O usuário aprova antes.',
+    'Altera células existentes de uma aba mensal a partir de uma célula inicial (ex: corrigir categoria de um gasto: start_cell "F12", values [["Lazer"]]). Não use para lançar gastos novos (use add_expense). Só é permitido mexer na tabela (C–G) e nos lançamentos de renda (A2:B5, apenas se o usuário pedir). Valores em formato brasileiro ("45,90", "15/10/2026"); fórmulas são gravadas como texto. O usuário aprova antes.',
   kind: 'write',
   input: z.strictObject({
     sheet: z.string().describe('Nome exato da aba mensal'),
@@ -71,7 +72,7 @@ export const updateCells = defineWriteTool({
       })
     )
     const preview = [`✏️ <b>Alterar ${html(tab.title)}</b>`, ...changes].join('\n')
-    return { plan: { range, values: padded, before }, preview }
+    return { plan: { range, values: padded.map((row) => row.map(literalCell)), before }, preview }
   },
 
   async apply(plan: Plan, { spreadsheet }) {

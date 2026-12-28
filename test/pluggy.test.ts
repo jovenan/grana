@@ -42,3 +42,18 @@ test('installments: the first one by purchase date, later ones by charge date', 
   expect(toBankTransaction(first, bills)).toMatchObject({ date: '2026-10-10', installment: { number: 1, total: 4 } })
   expect(toBankTransaction(later, bills)).toMatchObject({ date: '2026-10-16', installment: { number: 2, total: 4 } })
 })
+
+test('dates are the São Paulo day of the UTC timestamp', () => {
+  expect(toBankTransaction({ ...base, date: '2026-10-16T02:35:00.000Z' }, bills)).toMatchObject({ date: '2026-10-15' })
+  expect(toBankTransaction({ ...base, date: '2026-10-16T03:00:00.000Z' }, bills)).toMatchObject({ date: '2026-10-16' })
+  expect(toBankTransaction({ ...base, date: '2027-01-01T01:00:00.000Z' }, bills)).toMatchObject({ date: '2026-12-31' })
+  const first = { ...base, creditCardMetadata: { installmentNumber: 1, totalInstallments: 4, purchaseDate: '2026-10-10T01:00:00.000Z' } }
+  expect(toBankTransaction(first, bills)).toMatchObject({ date: '2026-10-09' })
+})
+
+test('foreign purchases use the value in reais', () => {
+  const foreign = { ...base, amount: 10, currencyCode: 'USD' }
+  expect(toBankTransaction({ ...foreign, amountInAccountCurrency: 54.3 }, bills)).toMatchObject({ amount: 54.3, description: 'UBER *TRIP' })
+  expect(toBankTransaction(foreign, bills)).toMatchObject({ amount: 10, description: 'UBER *TRIP (USD)' })
+  expect(toBankTransaction({ ...base, currencyCode: 'BRL' }, bills)).toMatchObject({ amount: 23.1 })
+})

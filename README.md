@@ -66,7 +66,7 @@ bun run secret GOOGLE_SPREADSHEET_ID
 bun run secret PLUGGY_CLIENT_ID
 bun run secret PLUGGY_CLIENT_SECRET
 bun run secret PLUGGY_ITEM_IDS          # ids das conexões do Meu Pluggy, separados por vírgula
-bun run secret PLUGGY_ACCOUNTS          # {"<accountId>": {"source": "C6", "dueDay": 5, "closingDaysBeforeDue": 7}}
+bun run secret PLUGGY_ACCOUNTS          # {"<accountId>": {"source": "C6", "dueDay": 5, "closingDaysBeforeDue": 8}}
 
 # aponta o bot para o Worker e registra o menu de comandos
 TELEGRAM_BOT_TOKEN=... TELEGRAM_WEBHOOK_SECRET=... \

@@ -26,10 +26,10 @@ import { messageTimestamp } from './utils/dates'
 import type { Env } from './types'
 
 const DAY_MS = 86_400_000
-// The first sync looks this far back; later ones re-read a margin before the last
-// sync, for purchases the bank confirmed late (the id dedupe drops repeats).
-const FIRST_SYNC_DAYS = 40
-const SYNC_MARGIN_DAYS = 10
+// How far back each sync reads, counted from the previous one (or from now, on the
+// first). Card purchases stay PENDING until the bill closes, so this must cover a
+// whole billing cycle; the id dedupe drops repeats.
+const SYNC_WINDOW_DAYS = 45
 const PREVIEW_CHUNK = 3800
 // Development: the fixture's card, when PLUGGY_ACCOUNTS is not set.
 const FAKE_CARDS: CardConfig[] = [{ accountId: 'fake-c6', source: 'C6', dueDay: 5, closingDaysBeforeDue: 7 }]
@@ -136,7 +136,7 @@ export class BankImport {
 
     const now = Date.now()
     const lastSync = Number(this.deps.settings.get('bank_last_sync') ?? 0)
-    const since = isoDate(new Date(lastSync ? lastSync - SYNC_MARGIN_DAYS * DAY_MS : now - FIRST_SYNC_DAYS * DAY_MS))
+    const since = isoDate(new Date((lastSync || now) - SYNC_WINDOW_DAYS * DAY_MS))
 
     let snapshot
     try {

@@ -23,12 +23,15 @@ export interface PluggyAccount {
 export interface PluggyTransaction {
   id: string
   accountId: string
-  // Posted date (ISO).
+  // UTC timestamp of the purchase (later installments: of the charge).
   date: string
   description: string
   descriptionRaw?: string | null
   // Credit card accounts: positive = new charge, negative = payment or refund.
+  // In `currencyCode`; foreign purchases bring the converted value separately.
   amount: number
+  currencyCode?: string | null
+  amountInAccountCurrency?: number | null
   type: 'DEBIT' | 'CREDIT'
   status: 'POSTED' | 'PENDING'
   category?: string | null

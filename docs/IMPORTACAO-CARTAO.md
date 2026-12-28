@@ -139,36 +139,36 @@ Compra no cartão vai para a aba do mês em que a fatura **vence**, porque é qu
 | Termo | O que é | C6 |
 |---|---|---|
 | Vencimento | Dia de pagar a fatura | dia 5 |
-| Fechamento | Último dia em que a compra entra na fatura; depois disso vai para a próxima | 7 dias corridos antes do vencimento |
-| Melhor dia de compra | Dia seguinte ao fechamento: primeira data da fatura seguinte | 6 dias corridos antes do vencimento |
+| Fechamento | Último dia em que a compra entra na fatura; depois disso vai para a próxima | 8 dias corridos antes do vencimento |
+| Melhor dia de compra | Dia seguinte ao fechamento: primeira data da fatura seguinte | 7 dias corridos antes do vencimento |
 
-Os números do C6 (fechamento = vencimento − 7 dias) são uma estimativa que bateu com o "melhor dia" que o app mostrou para a fatura de 05/11/2026 (30/10). Ficam como configuração por cartão, não fixos no código.
+Os números do C6 (fechamento = vencimento − 8 dias) são uma estimativa tirada das faturas de 05/11 e 05/12/2026 no Pluggy: compras de 29/10 e de 28/11 já ficaram na fatura seguinte. O corte real parece seguir a data de processamento (em geral, o dia útil seguinte à compra), então pode variar um dia ou mais. Ficam como configuração por cartão, não fixos no código.
 
 ### Regra
 
 Para uma compra na data `d`:
 
-1. Vencimento candidato `V` = dia 5 do mês de `d`; fechamento `F = V − 7 dias`.
+1. Vencimento candidato `V` = dia 5 do mês de `d`; fechamento `F = V − 8 dias`.
 2. Se `d ≤ F`, a compra é da fatura que vence em `V`.
-3. Se não, avança: `V` = dia 5 do mês seguinte, `F = V − 7 dias`, e volta ao passo 2.
+3. Se não, avança: `V` = dia 5 do mês seguinte, `F = V − 8 dias`, e volta ao passo 2.
 4. A aba é a do mês de `V`: `Gastos MM/AAAA`.
 
 | Compra | Fatura | Fechamento | Aba |
 |---|---|---|---|
-| 03/10/2026 | a de 05/10 fechou em 28/09 → passa para 05/11/2026 | 29/10 | `Gastos 11/2026` |
-| 15/10/2026 | 05/11/2026 | 29/10 | `Gastos 11/2026` |
-| 29/10/2026 | 05/11/2026 (dia do fechamento) | 29/10 | `Gastos 11/2026` ⚠️ |
-| 30/10/2026 | a de 05/11 fechou em 29/10 → passa para 05/12/2026 | 28/11 | `Gastos 12/2026` |
-| 28/02/2027 | a de 05/03 fechou em 26/02 → passa para 05/04/2027 | 29/03 | `Gastos 04/2027` |
+| 03/10/2026 | a de 05/10 fechou em 27/09 → passa para 05/11/2026 | 28/10 | `Gastos 11/2026` |
+| 15/10/2026 | 05/11/2026 | 28/10 | `Gastos 11/2026` |
+| 28/10/2026 | 05/11/2026 (dia do fechamento) | 28/10 | `Gastos 11/2026` ⚠️ |
+| 29/10/2026 | a de 05/11 fechou em 28/10 → passa para 05/12/2026 | 27/11 | `Gastos 12/2026` |
+| 28/02/2027 | a de 05/03 fechou em 25/02 → passa para 05/04/2027 | 28/03 | `Gastos 04/2027` |
 
 Fechamento e melhor dia por vencimento (C6):
 
 | Vencimento | Fechamento | Melhor dia de compra |
 |---|---|---|
-| 05/11/2026 | 29/10/2026 | 30/10/2026 |
-| 05/12/2026 | 28/11/2026 | 29/11/2026 |
-| 05/01/2027 | 29/12/2026 | 30/12/2026 |
-| 05/03/2027 | 26/02/2027 | 27/02/2027 |
+| 05/11/2026 | 28/10/2026 | 29/10/2026 |
+| 05/12/2026 | 27/11/2026 | 28/11/2026 |
+| 05/01/2027 | 28/12/2026 | 29/12/2026 |
+| 05/03/2027 | 25/02/2027 | 26/02/2027 |
 
 ### Fonte de verdade
 
@@ -181,7 +181,7 @@ Fechamento e melhor dia por vencimento (C6):
 `PLUGGY_ACCOUNTS` passa a guardar, por conta de crédito, a fonte e as datas da fatura:
 
 ```json
-{ "<accountId>": { "source": "C6", "dueDay": 5, "closingDaysBeforeDue": 7 } }
+{ "<accountId>": { "source": "C6", "dueDay": 5, "closingDaysBeforeDue": 8 } }
 ```
 
 ### Consequências
@@ -258,7 +258,7 @@ Cron diário ─► Worker.scheduled() ─► ChatDO.schedule('bank_fetch')
                  cada gravação: 1 escrita, logada em writes
 ```
 
-A janela do fetch volta alguns dias além do último sync (margem), para pegar transações que passaram de `PENDING` a `POSTED` depois. O dedup pelo id evita repetição.
+A janela do fetch volta 45 dias além do último sync (margem; no primeiro, 45 dias a partir de agora), para pegar transações que passaram de `PENDING` a `POSTED` depois: no cartão isso só acontece quando a fatura fecha, então a margem precisa cobrir um ciclo inteiro. O dedup pelo id evita repetição.
 
 ### Interface da fonte
 
@@ -462,7 +462,7 @@ Um job `maintenance`, disparado pelo cron diário (o mesmo que depois dispara o 
 | Parcelas | O import vira a fonte de verdade das parcelas do cartão? O agente para de pré-criar `(2/n)`, `(3/n)` para compras no cartão? | Discutir depois; fora da v1 |
 | Parcelas futuras | A documentação diz que parcelas futuras vêm como `PENDING` (não são importadas); falta ver na conexão real | Rodar `scripts/dev/pluggy-probe.ts` |
 | Vencimento em fim de semana ou feriado | O fechamento muda quando o vencimento é adiado para o dia útil seguinte? | Verificar com faturas reais; até lá, dias corridos |
-| Data no Pluggy | `date` é a data de lançamento; `purchaseDate` só vem em parceladas. Hoje: `purchaseDate` quando vier (exceto parcelas 2+), senão `date` | Conferir na sonda se a diferença incomoda |
+| Data no Pluggy | Resolvido na sonda: `date` é o horário da compra em UTC, convertido para o dia em São Paulo (nas parcelas 2+, é a data da cobrança) | — |
 | Fatura aberta | Importar também as `PENDING` da fatura aberta, para o lote sair antes do fechamento? | Não na v1: o valor pode mudar e o id pode trocar ao confirmar |
 | Estorno | Ignorar ou avisar ("estorno de R$ 80 da Loja X, apagar a linha?") | Ignorar na v1 |
 | `PENDING` → `POSTED` | O id da transação muda quando ela é confirmada? | Verificar na sonda; se mudar, o dedup precisa de outra chave |

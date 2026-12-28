@@ -1,4 +1,5 @@
 import type { BankAccount, BankSnapshot, BankSource, BankTransaction } from '../bank/source'
+import { dayKey, today } from '../utils/dates'
 import type { PluggyClient } from './client'
 import type { PluggyItem, PluggyTransaction } from './types'
 
@@ -18,21 +19,30 @@ function issueOf(item: PluggyItem, now: Date): string | null {
   return null
 }
 
+// Calendar day in São Paulo of a UTC timestamp: a purchase at 23:35 arrives dated the
+// next day. Exact midnight UTC is a plain date, with no time to convert.
+function localDay(timestamp: string): string {
+  if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(timestamp)) return timestamp.slice(0, 10)
+  return String(dayKey(today(new Date(timestamp)))).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
+}
+
 export function toBankTransaction(tx: PluggyTransaction, billDueDates: Map<string, string>): BankTransaction {
   const card = tx.creditCardMetadata ?? {}
   const installment = card.totalInstallments && card.totalInstallments > 1 && card.installmentNumber ? { number: card.installmentNumber, total: card.totalInstallments } : undefined
   // The first installment (or a single purchase) is dated by the purchase; later
   // installments by when they were charged.
-  const date = (installment && installment.number > 1 ? tx.date : (card.purchaseDate ?? tx.date)).slice(0, 10)
+  const date = localDay(installment && installment.number > 1 ? tx.date : (card.purchaseDate ?? tx.date))
   const dueDate = card.billId ? billDueDates.get(card.billId) : undefined
+  const foreign = !!tx.currencyCode && tx.currencyCode !== 'BRL'
   const kind = tx.amount > 0 ? 'purchase' : BILL_PAYMENT.test(tx.description) ? 'bill_payment' : 'refund'
 
   return {
     id: tx.id,
     accountId: tx.accountId,
     date,
-    description: tx.description.trim(),
-    amount: Math.abs(tx.amount),
+    // A foreign purchase without the value in reais shows its currency in the preview.
+    description: foreign && tx.amountInAccountCurrency == null ? `${tx.description.trim()} (${tx.currencyCode})` : tx.description.trim(),
+    amount: Math.abs(foreign ? (tx.amountInAccountCurrency ?? tx.amount) : tx.amount),
     status: tx.status === 'POSTED' ? 'posted' : 'pending',
     kind,
     ...(dueDate ? { billDueDate: dueDate.slice(0, 10) } : {}),

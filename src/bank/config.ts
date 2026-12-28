@@ -1,14 +1,14 @@
 import { normalize } from './text'
 
 // Per credit card settings, from the PLUGGY_ACCOUNTS secret:
-//   { "<accountId>": { "source": "C6", "dueDay": 5, "closingDaysBeforeDue": 7 } }
+//   { "<accountId>": { "source": "C6", "dueDay": 5, "closingDaysBeforeDue": 8 } }
 export interface CardConfig {
   accountId: string
   // Exact "Fonte de saida" option in the sheet.
   source: string
   // Day of the month the bill is due.
   dueDay: number
-  // Calendar days between the bill closing and its due date (C6: 7).
+  // Calendar days between the bill closing and its due date (C6: 8).
   closingDaysBeforeDue: number
 }
 

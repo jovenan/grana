@@ -340,7 +340,7 @@ Secrets (`wrangler secret put`, e `.dev.vars` no dev). Nada disso vai para o git
 | `PLUGGY_ITEM_IDS` | ids das conexões, separados por vírgula (no Meu Pluggy, `GET /v2/items` responde 403) |
 | `PLUGGY_ACCOUNTS` | JSON por conta de crédito: fonte de saída do dropdown, dia do vencimento e dias entre fechamento e vencimento (ver [Configuração por cartão](#configuração-por-cartão)) |
 
-Cron: `0 16 * * *` (13h em São Paulo, depois da atualização diária do Meu Pluggy, vista por volta das 12h20) dispara a limpeza e o `bank_fetch`. Produção passa a usar 4 dos 5 do plano free.
+Cron: `0 0 * * *` (21h em São Paulo, depois da atualização diária do Meu Pluggy, vista por volta das 12h20) dispara a limpeza e o `bank_fetch`. Produção passa a usar 4 dos 5 do plano free.
 
 No dev, `BANK_SOURCE = "fake"` (em `[env.dev.vars]`) usa `scripts/dev/fixtures/bank-transactions.json`, e sem `PLUGGY_ACCOUNTS` o cartão é `fake-c6` → fonte `C6`.
 

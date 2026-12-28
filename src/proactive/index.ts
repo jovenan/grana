@@ -12,7 +12,7 @@ export const CRON_JOBS: Record<string, CronJobKind[]> = {
   '0 13 * * sat': ['weekly_reminder'], // Saturday 10:00
   '0 22 * * sun': ['weekly_summary'], // Sunday 19:00
   '0 12 1 * *': ['month_close'], // Day 1, 09:00
-  '0 16 * * *': ['maintenance', 'bank_fetch'] // Daily 13:00: cleanup, then the card import
+  '0 0 * * *': ['maintenance', 'bank_fetch'] // Daily 21:00: cleanup, then the card import
 }
 
 // A proactive job either sends a ready message (no model call) or asks the agent

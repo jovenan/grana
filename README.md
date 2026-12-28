@@ -34,7 +34,7 @@ Telegram ─► Worker (Cloudflare, plano free) ─► Durable Object por chat (
 | "lembra que Uber é sempre Transporte no C6" | preferência guardada para as próximas conversas |
 | compras do cartão (automático, todo dia ou `/sync`) | prévia do lote com categoria sugerida; o que já está na planilha é reconhecido; "Gravar sugeridos" ou revisão item a item |
 
-Proativos (horário de São Paulo): lembrete no sábado às 10h, resumo semanal no domingo às 19h, fechamento do mês no dia 1º às 9h, e todo dia às 13h a limpeza do banco e a importação do cartão.
+Proativos (horário de São Paulo): lembrete no sábado às 10h, resumo semanal no domingo às 19h, fechamento do mês no dia 1º às 9h, e todo dia às 21h a limpeza do banco e a importação do cartão.
 
 Comandos: `/novo`, `/memoria`, `/custo`, `/sync`, `/banco`, `/cancelar`, `/ajuda`.
 
